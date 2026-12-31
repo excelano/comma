@@ -161,7 +161,7 @@ impl CommaWindow {
         self.remember_file(file);
         self.watch_file();
         self.show(document);
-        self.show_folder(file);
+        self.show_subtitle();
     }
 
     /// Puts a guess about the first record in front of the user, and leaves it
@@ -230,7 +230,7 @@ impl CommaWindow {
         // new one Save As gave it.
         self.remember_file(file);
         self.watch_file();
-        self.show_folder(file);
+        self.show_subtitle();
         self.show_state();
         true
     }
@@ -414,10 +414,6 @@ impl CommaWindow {
         if let Err(error) = written {
             self.report(Task::Export, &error);
         }
-    }
-
-    fn show_folder(&self, file: &gio::File) {
-        self.imp().window_title.set_subtitle(&folder_of(file));
     }
 
     pub(super) fn document_name(&self) -> String {

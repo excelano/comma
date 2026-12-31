@@ -20,6 +20,7 @@ use gtk::glib;
 use comma::filter::{Condition, Operator};
 
 use super::CommaWindow;
+use super::files::folder_of;
 
 impl CommaWindow {
     /// The title says how much of the file is showing whenever that is less
@@ -30,7 +31,7 @@ impl CommaWindow {
         self.imp().shown.connect_items_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, _, _, _| window.show_count()
+            move |_, _, _, _| window.show_subtitle()
         ));
     }
 
@@ -137,24 +138,18 @@ impl CommaWindow {
         }
     }
 
-    /// How much of the file the grid is showing, said only when that is less
-    /// than all of it. A search narrows the view as surely as a filter does, so
-    /// this counts what is on screen rather than what put it there.
-    fn show_count(&self) {
+    /// Says under the title which folder the file is in, or how much of the file
+    /// the grid is showing when that is less than all of it. A search narrows the
+    /// view as surely as a filter does, so this counts what is on screen rather
+    /// than what put it there.
+    pub(super) fn show_subtitle(&self) {
         let imp = self.imp();
-        let shown = imp.shown.n_items();
-        let total = imp.rows.n_items();
-
-        let subtitle = match shown == total {
-            true => String::new(),
-            // Translators: how much of the file the grid is showing, as in
-            // "128 of 4312 rows". %s is the number showing and %t the number
-            // the file holds.
-            false => ngettext("%s of %t row", "%s of %t rows", total)
-                .replace("%s", &shown.to_string())
-                .replace("%t", &total.to_string()),
-        };
-        imp.window_title.set_subtitle(&subtitle);
+        let folder = imp.file.borrow().as_ref().map(folder_of);
+        imp.window_title.set_subtitle(&subtitle(
+            imp.shown.n_items(),
+            imp.rows.n_items(),
+            folder.unwrap_or_default(),
+        ));
     }
 
     /// Whether anything is keeping rows off the screen. Two things can, and
@@ -301,6 +296,18 @@ const CANCEL: &str = "cancel";
 const REMOVE: &str = "remove";
 const APPLY: &str = "apply";
 
+fn subtitle(shown: u32, total: u32, folder: String) -> String {
+    match shown == total {
+        true => folder,
+        // Translators: how much of the file the grid is showing, as in
+        // "128 of 4312 rows". %s is the number showing and %t the number
+        // the file holds.
+        false => ngettext("%s of %t row", "%s of %t rows", total)
+            .replace("%s", &shown.to_string())
+            .replace("%t", &total.to_string()),
+    }
+}
+
 fn chosen_operator(picker: &gtk::DropDown) -> Operator {
     Operator::ALL
         .get(picker.selected() as usize)
@@ -411,6 +418,17 @@ fn fill(sentence: &str, column: &str, first: &str, second: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_is_said_while_every_row_is_showing() {
+        assert_eq!(subtitle(40, 40, "~/data".to_string()), "~/data");
+        assert_eq!(subtitle(0, 0, "~/data".to_string()), "~/data");
+    }
+
+    #[test]
+    fn the_count_is_said_instead_while_rows_are_hidden() {
+        assert_eq!(subtitle(12, 40, "~/data".to_string()), "12 of 40 rows");
+    }
 
     #[test]
     fn a_description_puts_each_part_where_the_sentence_asks_for_it() {
