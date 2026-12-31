@@ -64,6 +64,8 @@ Run it with `~/.local/bin/comma`. Installing is not optional: Comma loads its co
 
 `ninja -C builddir test` validates the desktop entry and the GSettings schema; `cargo test` runs the rest.
 
+`build-aux/random-input.sh` throws random clicks, keys and actions at a private build of the working tree on a virtual display, and fails if Comma dies or if undoing everything does not give back the file. It is run by hand and needs `xvfb`, `xdotool`, `dbus` and `libglib2.0-bin`. Naming the seed of a failed run gives it the same input again.
+
 Meson generates `src/config.rs` during configuration, so `cargo build` on its own only works once `meson setup` has run at least once. Configuring also checks that `meson.build` and `Cargo.toml` agree about the version, because they each carry their own copy of it.
 
 `build-aux/build-deb.sh` builds the Debian package, by staging a normal `meson install` and wrapping it. It configures with `--prefix=/usr`, so it rewrites `src/config.rs` and puts the previous one back when it finishes.
