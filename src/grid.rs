@@ -17,6 +17,7 @@
 
 mod cell;
 mod gutter;
+mod headings;
 mod model;
 mod number;
 mod resize;
@@ -24,6 +25,7 @@ mod row;
 
 pub use cell::{Cell, LINE_BREAK};
 pub use gutter::Gutter;
+pub use headings::setup as setup_headings;
 pub use model::RowModel;
 pub use resize::setup as setup_resize;
 pub use resize::titles_pressed;
@@ -86,18 +88,27 @@ pub struct Edited {
 /// Rebuilds the view's columns, one per title. The row numbers are not among
 /// them: they are a view of their own, beside this one.
 ///
-/// `report` is called each time an edit finishes.
+/// `selected` answers whether a column is selected, for the cells drawn after
+/// it was. `report` is called each time an edit finishes.
 pub fn set_columns(
     column_view: &gtk::ColumnView,
     titles: &[String],
     records: &Records,
+    selected: impl Fn(usize) -> bool + 'static,
     report: impl Fn(Edited) + 'static,
 ) {
     remove_all_columns(column_view);
 
+    let selected: Rc<dyn Fn(usize) -> bool> = Rc::new(selected);
     let report: Rc<cell::Report> = Rc::new(report);
     for (index, title) in titles.iter().enumerate() {
-        column_view.append_column(&data_column(index, title, records.clone(), report.clone()));
+        column_view.append_column(&data_column(
+            index,
+            title,
+            records.clone(),
+            selected.clone(),
+            report.clone(),
+        ));
     }
 }
 
@@ -112,6 +123,42 @@ pub fn focus_cell(column_view: &gtk::ColumnView, position: u32, column: usize) -
         Some(cell) => cell.grab_focus(),
         None => false,
     }
+}
+
+/// Lights the columns that are selected, in the headings and in every cell
+/// there is a widget for. A cell made later asks for itself as it is filled.
+pub fn show_selected_columns(view: &gtk::ColumnView, selected: impl Fn(usize) -> bool) {
+    if let Some(header) = part(view, "header") {
+        for (index, heading) in children(&header).enumerate() {
+            set_class(&heading, "selected", selected(index));
+        }
+    }
+    each_cell(view.upcast_ref(), &|cell| {
+        cell.show_selected(selected(cell.column()));
+    });
+}
+
+fn each_cell(widget: &gtk::Widget, visit: &dyn Fn(&Cell)) {
+    match widget.downcast_ref::<Cell>() {
+        Some(cell) => visit(cell),
+        None => children(widget).for_each(|child| each_cell(&child, visit)),
+    }
+}
+
+/// The row wholly on screen that is nearest to a position, which is the
+/// position itself when that is on screen.
+pub fn nearest_in_sight(view: &gtk::ColumnView, position: u32) -> Option<u32> {
+    let list = part(view, "listview")?;
+    let height = list.height() as f32;
+    children(&list)
+        .filter(|row| row.is_mapped())
+        .filter(|row| {
+            row.compute_bounds(&list)
+                .is_some_and(|bounds| bounds.y() >= 0.0 && bounds.y() + bounds.height() <= height)
+        })
+        .filter_map(|row| position_in(&row))
+        .map(|(shown, _)| shown)
+        .min_by_key(|shown| shown.abs_diff(position))
 }
 
 /// The first cell anywhere inside a widget, for when the keyboard has landed on
@@ -132,6 +179,14 @@ fn point_in(widget: &gtk::Widget, kind: glib::Type, x: f64, y: f64) -> Option<(f
 
 fn children(widget: &impl IsA<gtk::Widget>) -> impl Iterator<Item = gtk::Widget> {
     std::iter::successors(widget.first_child(), |child| child.next_sibling())
+}
+
+fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
+    if on {
+        widget.add_css_class(class);
+    } else {
+        widget.remove_css_class(class);
+    }
 }
 
 /// The part of the view GTK calls `name` in its stylesheets. Asked for by what it
@@ -222,6 +277,7 @@ fn data_column(
     index: usize,
     title: &str,
     records: Records,
+    selected: Rc<dyn Fn(usize) -> bool>,
     report: Rc<cell::Report>,
 ) -> gtk::ColumnViewColumn {
     let factory = gtk::SignalListItemFactory::new();
@@ -230,7 +286,7 @@ fn data_column(
     });
     let heading = title.to_string();
     factory.connect_bind(move |_, item| {
-        cell::bind(as_cell(item), index, &heading);
+        cell::bind(as_cell(item), index, &heading, selected(index));
     });
 
     gtk::ColumnViewColumn::builder()

@@ -115,13 +115,8 @@ impl Number {
             self.update_property(&[gtk::accessible::Property::Label(&number)]);
         }
 
-        for (class, on) in [("current", current), ("selected", selected)] {
-            if on {
-                self.add_css_class(class);
-            } else {
-                self.remove_css_class(class);
-            }
-        }
+        super::set_class(self, "current", current);
+        super::set_class(self, "selected", selected);
         imp.selected.set(selected);
     }
 

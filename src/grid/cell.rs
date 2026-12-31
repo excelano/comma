@@ -109,6 +109,8 @@ mod imp {
         /// The list item this cell was put in, which is what GTK moves when rows
         /// move, and so the one thing here that still knows where the row is.
         pub item: RefCell<glib::WeakRef<gtk::ColumnViewCell>>,
+        /// Whether the column this cell is in is selected.
+        pub selected: Value<bool>,
         /// What to ask which record a position is showing.
         pub records: RefCell<Option<Records>>,
     }
@@ -193,6 +195,15 @@ impl Cell {
 
     pub fn column(&self) -> usize {
         self.imp().column.get()
+    }
+
+    /// Lights the whole of the table's cell rather than this one inside it,
+    /// which stops short of the edges.
+    pub(super) fn show_selected(&self, selected: bool) {
+        self.imp().selected.set(selected);
+        if let Some(around) = self.parent() {
+            super::set_class(&around, "selected", selected);
+        }
     }
 
     /// Where this cell's row sits in the view, now, for the same reason.
@@ -535,12 +546,8 @@ pub(super) fn setup(
         move |gesture, _, x, y| {
             gesture.set_state(gtk::EventSequenceState::Claimed);
             cell.focus_item();
-            let selected = cell
-                .imp()
-                .item
-                .borrow()
-                .upgrade()
-                .is_some_and(|item| item.is_selected());
+            let item = cell.imp().item.borrow().upgrade();
+            let selected = cell.imp().selected.get() || item.is_some_and(|item| item.is_selected());
             if !selected {
                 cell.clear_selection();
             }
@@ -556,7 +563,7 @@ pub(super) fn setup(
 
 /// Shows the value this cell's row holds in this cell's column, and says what it
 /// is for anything reading the screen aloud.
-pub(super) fn bind(item: &gtk::ColumnViewCell, column: usize, title: &str) {
+pub(super) fn bind(item: &gtk::ColumnViewCell, column: usize, title: &str, selected: bool) {
     let Some(cell) = item.child().and_downcast::<Cell>() else {
         return;
     };
@@ -575,6 +582,7 @@ pub(super) fn bind(item: &gtk::ColumnViewCell, column: usize, title: &str) {
     // not move the table around it.
     imp.label.set_size_request(-1, cell.height_for(&value));
     imp.column.set(column);
+    cell.show_selected(selected);
 
     // What a screen reader says on reaching this cell. The column view supplies
     // the table around it; this is the cell's own part of the answer, and a

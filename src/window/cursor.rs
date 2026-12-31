@@ -53,11 +53,13 @@ impl Cursor {
 /// These are bound to the grid rather than to the window, so that the arrow keys
 /// belong to the search box while the search box has the focus, and to the table
 /// the rest of the time. The same goes for `ACTS`.
-const MOVES: [(&str, &str); 12] = [
+const MOVES: [(&str, &str); 14] = [
     ("up", "Up"),
     ("down", "Down"),
     ("extend-up", "<shift>Up"),
     ("extend-down", "<shift>Down"),
+    ("extend-left", "<shift>Left"),
+    ("extend-right", "<shift>Right"),
     ("left", "Left"),
     ("right", "Right"),
     // Tab crosses the table and then wraps, as it does in a spreadsheet, and at
@@ -94,8 +96,12 @@ const ACTS: [Act; 4] = [
     ("clear-selection", &["Escape"], |window| {
         window.clear_selection() || window.close_search()
     }),
-    ("delete-rows", &["<primary>Delete"], |window| {
-        WidgetExt::activate_action(window, "win.delete-row", Some(&AT_CURSOR.to_variant())).is_ok()
+    ("delete-selected", &["<primary>Delete"], |window| {
+        let delete = match window.selected_column_count() {
+            0 => "win.delete-row",
+            _ => "win.delete-column",
+        };
+        WidgetExt::activate_action(window, delete, Some(&AT_CURSOR.to_variant())).is_ok()
     }),
 ];
 
@@ -281,6 +287,13 @@ impl CommaWindow {
             "extend-up" => return self.select_to(cursor.position.saturating_sub(1), cursor.column),
             "extend-down" => {
                 return self.select_to((cursor.position + 1).min(last_row), cursor.column);
+            }
+            "extend-left" => {
+                return self.select_columns_to(cursor.position, cursor.column.saturating_sub(1));
+            }
+            "extend-right" => {
+                return self
+                    .select_columns_to(cursor.position, (cursor.column + 1).min(last_column));
             }
             "up" => (cursor.position.saturating_sub(1), cursor.column),
             "down" => ((cursor.position + 1).min(last_row), cursor.column),

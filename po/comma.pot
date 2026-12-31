@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: comma\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-23 11:56-0600\n"
+"POT-Creation-Date: 2026-12-30 20:46-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -46,7 +46,7 @@ msgid ""
 "Each file named opens in a window of its own."
 msgstr ""
 
-#: src/grid/cell.rs:579
+#: src/grid/cell.rs:592
 msgid "Empty"
 msgstr ""
 
@@ -66,8 +66,7 @@ msgstr ""
 msgid "Search Recent Files"
 msgstr ""
 
-#: src/gtk/window.blp:79 src/window/files.rs:310 src/window/menus.rs:192
-#: src/window/place.rs:176
+#: src/gtk/window.blp:79 src/window/files.rs:329 src/window/menus.rs:204
 msgid "_Save"
 msgstr ""
 
@@ -119,7 +118,7 @@ msgstr ""
 msgid "_Open File…"
 msgstr ""
 
-#: src/pdf.rs:220
+#: src/pdf.rs:222
 msgid "Page {of}"
 msgstr ""
 
@@ -212,7 +211,7 @@ msgid "End of the File"
 msgstr ""
 
 #: src/shortcuts.rs:88
-msgid "Selecting Rows"
+msgid "Selecting Rows and Columns"
 msgstr ""
 
 #: src/shortcuts.rs:90
@@ -224,57 +223,72 @@ msgid "Extend Down"
 msgstr ""
 
 #: src/shortcuts.rs:92
-msgid "Select Every Row"
+msgid "Extend Left"
+msgstr ""
+
+#: src/shortcuts.rs:93
+msgid "Extend Right"
 msgstr ""
 
 #: src/shortcuts.rs:94
+msgid "Select Every Row"
+msgstr ""
+
+#: src/shortcuts.rs:96
 msgid "Clear the Selection or Close the Search"
 msgstr ""
 
-#: src/shortcuts.rs:98
-msgid "Delete the Selected Rows"
+#: src/shortcuts.rs:100
+msgid "Delete the Selected Rows or Columns"
 msgstr ""
 
-#: src/shortcuts.rs:134
+#: src/shortcuts.rs:136
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/window.rs:103
+#: src/window.rs:104
 msgid "Insert Row Above"
 msgstr ""
 
-#: src/window.rs:112
+#: src/window.rs:113
 msgid "Insert Row Below"
 msgstr ""
 
-#: src/window.rs:123
+#: src/window.rs:124
 msgid "Delete Row"
 msgstr ""
 
-#: src/window.rs:131
+#: src/window.rs:132
 #, c-format
 msgid "Delete %d Row"
 msgid_plural "Delete %d Rows"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/window.rs:137
+#: src/window.rs:138
 msgid "Insert Column Before"
 msgstr ""
 
-#: src/window.rs:146
+#: src/window.rs:147
 msgid "Insert Column After"
 msgstr ""
 
-#: src/window.rs:155
+#: src/window.rs:156
 msgid "Delete Column"
 msgstr ""
 
-#: src/window.rs:890
+#: src/window.rs:164
+#, c-format
+msgid "Delete %d Column"
+msgid_plural "Delete %d Columns"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/window.rs:727
 msgid "Reloaded. Some filters were on columns the file no longer has."
 msgstr ""
 
-#: src/window.rs:1316
+#: src/window.rs:1120
 msgid "_Close"
 msgstr ""
 
@@ -318,262 +332,261 @@ msgstr ""
 msgid "Open File"
 msgstr ""
 
-#: src/window/files.rs:233
+#: src/window/files.rs:242
 msgid ""
 "“{}” has been written to since Comma read it. Saving replaces what was "
 "written there."
 msgstr ""
 
-#: src/window/files.rs:237
+#: src/window/files.rs:246
 msgid "This File Has Changed on Disk"
 msgstr ""
 
-#: src/window/files.rs:240 src/window/files.rs:308 src/window/filters.rs:241
-#: src/window/place.rs:174
+#: src/window/files.rs:249 src/window/files.rs:327 src/window/filters.rs:221
 msgid "_Cancel"
 msgstr ""
 
-#: src/window/files.rs:241 src/window/menus.rs:221
+#: src/window/files.rs:250 src/window/menus.rs:233
 msgid "Save _As…"
 msgstr ""
 
-#: src/window/files.rs:242
+#: src/window/files.rs:251
 msgid "_Overwrite"
 msgstr ""
 
-#: src/window/files.rs:264
+#: src/window/files.rs:273
 msgid "Save File"
 msgstr ""
 
-#: src/window/files.rs:305
-msgid "“{}” has unsaved changes. Changes that are not saved will be lost."
-msgstr ""
-
-#: src/window/files.rs:307
+#: src/window/files.rs:303
 msgid "Save Changes?"
 msgstr ""
 
-#: src/window/files.rs:309
+#: src/window/files.rs:304
+msgid "“{}” has unsaved changes. Changes that are not saved will be lost."
+msgstr ""
+
+#: src/window/files.rs:306
 msgid "_Discard"
 msgstr ""
 
 #. The section says Export so that the entries under it do not have to: what
 #. each one is called finishes the sentence this heading starts.
-#: src/window/files.rs:336 src/window/menus.rs:235
+#: src/window/files.rs:355 src/window/menus.rs:247
 msgid "Export"
 msgstr ""
 
-#: src/window/files.rs:387
+#: src/window/files.rs:407
 msgid "A PDF can only be written to a folder on this computer."
 msgstr ""
 
-#: src/window/files.rs:418 src/window/files.rs:459
+#: src/window/files.rs:422 src/window/files.rs:477
 msgid "Untitled"
 msgstr ""
 
-#: src/window/files.rs:441
+#: src/window/files.rs:459
 msgid "Delimited Text"
 msgstr ""
 
-#: src/window/files.rs:447
+#: src/window/files.rs:465
 msgid "All Files"
+msgstr ""
+
+#. Translators: the heading of the filter dialog. %c is a column name,
+#. so this reads "Filter Status".
+#: src/window/filters.rs:183
+#, c-format
+msgid "Filter %c"
+msgstr ""
+
+#: src/window/filters.rs:192
+msgid "What to Hold This Column To"
+msgstr ""
+
+#: src/window/filters.rs:196
+msgid "Value"
+msgstr ""
+
+#: src/window/filters.rs:200
+msgid "And"
+msgstr ""
+
+#: src/window/filters.rs:223
+msgid "_Remove Filter"
+msgstr ""
+
+#: src/window/filters.rs:226
+msgid "_Apply"
 msgstr ""
 
 #. Translators: how much of the file the grid is showing, as in
 #. "128 of 4312 rows". %s is the number showing and %t the number
 #. the file holds.
-#: src/window/filters.rs:153
+#: src/window/filters.rs:301
 msgid "%s of %t row"
 msgid_plural "%s of %t rows"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Translators: the heading of the filter dialog. %c is a column name,
-#. so this reads "Filter Status".
-#: src/window/filters.rs:203
-#, c-format
-msgid "Filter %c"
-msgstr ""
-
-#: src/window/filters.rs:212
-msgid "What to Hold This Column To"
-msgstr ""
-
-#: src/window/filters.rs:216
-msgid "Value"
-msgstr ""
-
-#: src/window/filters.rs:220
-msgid "And"
-msgstr ""
-
-#: src/window/filters.rs:243
-msgid "_Remove Filter"
-msgstr ""
-
-#: src/window/filters.rs:246
-msgid "_Apply"
-msgstr ""
-
-#: src/window/filters.rs:328
+#: src/window/filters.rs:320
 msgid "Change This Filter"
 msgstr ""
 
-#: src/window/filters.rs:332
+#: src/window/filters.rs:324
 msgid "Remove This Filter"
 msgstr ""
 
-#: src/window/filters.rs:359
+#: src/window/filters.rs:351
 msgid "contains"
 msgstr ""
 
-#: src/window/filters.rs:360
+#: src/window/filters.rs:352
 msgid "does not contain"
 msgstr ""
 
-#: src/window/filters.rs:361
+#: src/window/filters.rs:353
 msgid "is"
 msgstr ""
 
-#: src/window/filters.rs:362
+#: src/window/filters.rs:354
 msgid "is not"
 msgstr ""
 
-#: src/window/filters.rs:363
+#: src/window/filters.rs:355
 msgid "is empty"
 msgstr ""
 
-#: src/window/filters.rs:364
+#: src/window/filters.rs:356
 msgid "is not empty"
 msgstr ""
 
-#: src/window/filters.rs:365
+#: src/window/filters.rs:357
 msgid "is greater than"
 msgstr ""
 
-#: src/window/filters.rs:366
+#: src/window/filters.rs:358
 msgid "is less than"
 msgstr ""
 
-#: src/window/filters.rs:367
+#: src/window/filters.rs:359
 msgid "is between"
 msgstr ""
 
-#: src/window/filters.rs:381
+#: src/window/filters.rs:373
 msgid "%c contains %v"
 msgstr ""
 
-#: src/window/filters.rs:382
+#: src/window/filters.rs:374
 msgid "%c does not contain %v"
 msgstr ""
 
-#: src/window/filters.rs:383
+#: src/window/filters.rs:375
 msgid "%c is %v"
 msgstr ""
 
-#: src/window/filters.rs:384
+#: src/window/filters.rs:376
 msgid "%c is not %v"
 msgstr ""
 
-#: src/window/filters.rs:385
+#: src/window/filters.rs:377
 #, c-format
 msgid "%c is empty"
 msgstr ""
 
-#: src/window/filters.rs:386
+#: src/window/filters.rs:378
 #, c-format
 msgid "%c is not empty"
 msgstr ""
 
-#: src/window/filters.rs:387
+#: src/window/filters.rs:379
 msgid "%c is greater than %v"
 msgstr ""
 
-#: src/window/filters.rs:388
+#: src/window/filters.rs:380
 msgid "%c is less than %v"
 msgstr ""
 
-#: src/window/filters.rs:389
+#: src/window/filters.rs:381
 msgid "%c is between %v and %w"
 msgstr ""
 
-#: src/window/menus.rs:135
+#: src/window/menus.rs:145
 msgid "Show Only Rows Like This One"
 msgstr ""
 
-#: src/window/menus.rs:165
+#: src/window/menus.rs:176
 msgid "_Filter This Column…"
 msgstr ""
 
-#: src/window/menus.rs:174
+#: src/window/menus.rs:186
 msgid "_Undo"
 msgstr ""
 
-#: src/window/menus.rs:175
+#: src/window/menus.rs:187
 msgid "_Redo"
 msgstr ""
 
-#: src/window/menus.rs:179
+#: src/window/menus.rs:191
 msgid "Apply This Order to the File"
 msgstr ""
 
-#: src/window/menus.rs:183
+#: src/window/menus.rs:195
 msgid "Clear All Filters"
 msgstr ""
 
-#: src/window/menus.rs:190
+#: src/window/menus.rs:202
 msgid "_Open…"
 msgstr ""
 
-#: src/window/menus.rs:191 src/window/watch.rs:60
+#: src/window/menus.rs:203 src/window/watch.rs:63
 msgid "_Reload"
 msgstr ""
 
-#: src/window/menus.rs:195
+#: src/window/menus.rs:207
 msgid "_Keyboard Shortcuts"
 msgstr ""
 
-#: src/window/menus.rs:196
+#: src/window/menus.rs:208
 msgid "_About Comma"
 msgstr ""
 
-#: src/window/menus.rs:244
+#: src/window/menus.rs:256
 msgid "Open Containing _Folder"
 msgstr ""
 
-#: src/window/menus.rs:249
+#: src/window/menus.rs:261
 msgid "Open in _Terminal"
 msgstr ""
 
-#: src/window/menus.rs:284
+#: src/window/menus.rs:294
 msgid "First Row Is a Header"
 msgstr ""
 
-#: src/window/menus.rs:287
+#: src/window/menus.rs:297
 msgid "Delimiter"
 msgstr ""
 
-#: src/window/menus.rs:315
+#: src/window/menus.rs:325
 msgctxt "delimiter"
 msgid "Comma"
 msgstr ""
 
-#: src/window/menus.rs:316
+#: src/window/menus.rs:326
 msgctxt "delimiter"
 msgid "Tab"
 msgstr ""
 
-#: src/window/menus.rs:317
+#: src/window/menus.rs:327
 msgctxt "delimiter"
 msgid "Semicolon"
 msgstr ""
 
-#: src/window/menus.rs:318
+#: src/window/menus.rs:328
 msgctxt "delimiter"
 msgid "Pipe"
 msgstr ""
 
-#: src/window/menus.rs:319
+#: src/window/menus.rs:329
 msgctxt "delimiter"
 msgid "ASCII Separators"
 msgstr ""
@@ -586,26 +599,26 @@ msgstr ""
 msgid "Could not open the folder."
 msgstr ""
 
-#. Two things to fill in, so each says which it is. A sentence is
-#. translated whole and another language may want them the other way
-#. round, which two of the same mark could not survive.
-#: src/window/place.rs:170
-msgid "“{file}” has unsaved changes. {tool} reads the file from disk."
-msgstr ""
-
-#: src/window/place.rs:173
+#: src/window/place.rs:164
 msgid "Save Before Opening?"
 msgstr ""
 
-#: src/window/place.rs:175
+#. Two things to fill in, so each says which it is. A sentence is
+#. translated whole and another language may want them the other way
+#. round, which two of the same mark could not survive.
+#: src/window/place.rs:168
+msgid "“{file}” has unsaved changes. {tool} reads the file from disk."
+msgstr ""
+
+#: src/window/place.rs:171
 msgid "Open _Anyway"
 msgstr ""
 
-#: src/window/place.rs:220
+#: src/window/place.rs:203
 msgid "No terminal application was found."
 msgstr ""
 
-#: src/window/place.rs:230
+#: src/window/place.rs:213
 msgid "Could not open a terminal."
 msgstr ""
 
@@ -617,14 +630,14 @@ msgstr ""
 msgid "No Results Found"
 msgstr ""
 
-#: src/window/watch.rs:51
+#: src/window/watch.rs:54
 msgid "This file has changed on disk."
 msgstr ""
 
-#: src/window/watch.rs:52
+#: src/window/watch.rs:55
 msgid "This file is no longer on disk."
 msgstr ""
 
-#: src/window/watch.rs:161
+#: src/window/watch.rs:168
 msgid "Reloaded. The file had changed on disk."
 msgstr ""

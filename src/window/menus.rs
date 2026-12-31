@@ -45,14 +45,21 @@ impl CommaWindow {
             .imp()
             .cell_menu
             .get_or_init(|| self.popover(&*self.imp().column_view));
-        menu.set_menu_model(Some(&whole_menu(self.selection_size())));
+        menu.set_menu_model(Some(&whole_menu(
+            self.selected_row_count(),
+            self.selected_column_count(),
+        )));
         point_at(menu, x, y);
     }
 
     pub(super) fn show_row_menu(&self, x: f64, y: f64) {
         let imp = self.imp();
         let menu = imp.row_menu.get_or_init(|| self.popover(&*imp.column_view));
-        menu.set_menu_model(Some(&section(Axis::Row, AT_CURSOR, self.selection_size())));
+        menu.set_menu_model(Some(&section(
+            Axis::Row,
+            AT_CURSOR,
+            self.selected_row_count(),
+        )));
         // Said in the gutter's coordinates, because that is what the number
         // pressed could measure itself against, and wanted in the table's,
         // because that is what the menu hangs off. The numbers are to the left
@@ -111,12 +118,16 @@ fn item(label: &str, action: &str, target: impl ToVariant) -> gio::MenuItem {
 
 /// The operations for one axis, each carrying what it is to act on: a row or a
 /// column, or `AT_CURSOR`, which means wherever the cursor is.
+///
+/// `selected` is how many are selected together with that one. An operation that
+/// can act on all of them is addressed to the cursor, which is what stands for
+/// the selection.
 fn section(axis: Axis, at: i32, selected: u32) -> gio::Menu {
     let menu = gio::Menu::new();
     for operation in STRUCTURE.iter().filter(|operation| operation.axis == axis) {
-        let label = match operation.on_selection {
-            Some(on_selection) if selected > 1 => (on_selection.label)(selected),
-            _ => gettext(operation.label),
+        let (label, at) = match operation.on_selection {
+            Some(on_selection) if selected > 1 => ((on_selection.label)(selected), AT_CURSOR),
+            _ => (gettext(operation.label), at),
         };
         menu.append_item(&item(&label, &format!("win.{}", operation.name), at));
     }
@@ -128,7 +139,7 @@ fn section(axis: Axis, at: i32, selected: u32) -> gio::Menu {
 /// A cell is the one place that can offer the fastest filter there is, because
 /// it is the only one holding a value: hold this column to what is written
 /// here, in one press and without typing it out again.
-fn whole_menu(selected: u32) -> gio::Menu {
+fn whole_menu(rows: u32, columns: u32) -> gio::Menu {
     let here = gio::Menu::new();
     here.append(
         Some(&gettext("Show Only Rows Like This One")),
@@ -136,8 +147,8 @@ fn whole_menu(selected: u32) -> gio::Menu {
     );
 
     let menu = gio::Menu::new();
-    menu.append_section(None, &section(Axis::Row, AT_CURSOR, selected));
-    menu.append_section(None, &section(Axis::Column, AT_CURSOR, 0));
+    menu.append_section(None, &section(Axis::Row, AT_CURSOR, rows));
+    menu.append_section(None, &section(Axis::Column, AT_CURSOR, columns));
     menu.append_section(None, &here);
     menu.append_section(None, &views(AT_CURSOR));
     menu
@@ -146,9 +157,9 @@ fn whole_menu(selected: u32) -> gio::Menu {
 /// What a column heading offers. It names its own column, because GTK pops a
 /// heading's menu without asking first and there is no moment in between to
 /// move the cursor into it.
-pub(super) fn column_menu(column: usize) -> gio::Menu {
+pub(super) fn column_menu(column: usize, selected: u32) -> gio::Menu {
     let menu = gio::Menu::new();
-    menu.append_section(None, &section(Axis::Column, column as i32, 0));
+    menu.append_section(None, &section(Axis::Column, column as i32, selected));
     menu.append_section(None, &views(column as i32));
     menu
 }
@@ -170,7 +181,7 @@ fn views(at: i32) -> gio::Menu {
 }
 
 /// The main menu, in the order it reads.
-pub(super) fn primary_menu(selected: u32) -> gio::Menu {
+pub(super) fn primary_menu(rows: u32, columns: u32) -> gio::Menu {
     let history = gio::Menu::new();
     history.append(Some(&gettext("_Undo")), Some("win.undo"));
     history.append(Some(&gettext("_Redo")), Some("win.redo"));
@@ -198,8 +209,8 @@ pub(super) fn primary_menu(selected: u32) -> gio::Menu {
 
     let menu = gio::Menu::new();
     menu.append_section(None, &history);
-    menu.append_section(None, &section(Axis::Row, AT_CURSOR, selected));
-    menu.append_section(None, &section(Axis::Column, AT_CURSOR, 0));
+    menu.append_section(None, &section(Axis::Row, AT_CURSOR, rows));
+    menu.append_section(None, &section(Axis::Column, AT_CURSOR, columns));
     menu.append_section(None, &views(AT_CURSOR));
     menu.append_section(None, &view);
     menu.append_section(None, &file);

@@ -16,7 +16,7 @@ A column can also be held to a condition of its own. Right-click its heading, or
 
 Export writes what the grid is showing as a PDF, a web page, or an OpenDocument spreadsheet. All three are output: they are never reopened, never offered as Save, and every value goes into them as text, so a leading zero is still a leading zero and a sixteen-digit account number is still itself.
 
-The keyboard reaches everything, the row numbers and column headings are handles for the operations that act on them, and both stay put as you scroll: the headings across the top, the numbers down the side. Comma speaks English and German.
+The keyboard reaches everything, the row numbers and column headings are handles for the operations that act on them, and both stay put as you scroll: the headings across the top, the numbers down the side. Shift+click or Ctrl+click selects several rows by their numbers or several columns by their headings, Shift with an arrow key does it from the keyboard, and deleting the selection is one step to undo. Comma speaks English and German.
 
 ## Installing
 

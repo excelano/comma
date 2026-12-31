@@ -40,9 +40,10 @@ use crate::translatable;
 
 use cursor::Cursor;
 use files::{Format, Task};
-use menus::{PRESETS, column_menu, preset, primary_menu, reading_menu, save_menu};
+use menus::{PRESETS, preset, reading_menu, save_menu};
 use place::Tool;
 use recent::Recent;
+use selection::Columns;
 use watch::{Adrift, Stamp};
 
 pub use cursor::key_for;
@@ -157,7 +158,13 @@ const STRUCTURE: [Operation; 6] = [
         change: |document, column| document.delete_column(column),
         needs_cell: true,
         needs_file_order: false,
-        on_selection: None,
+        on_selection: Some(OnSelection {
+            change: |document, columns| document.delete_columns(columns),
+            label: |columns| {
+                ngettext("Delete %d Column", "Delete %d Columns", columns)
+                    .replace("%d", &columns.to_string())
+            },
+        }),
     },
 ];
 
@@ -289,6 +296,9 @@ mod imp {
         pub sorted: gtk::SortListModel,
         pub selection: gtk::MultiSelection,
         pub anchor: Cell<Option<u32>>,
+        /// The columns selected, which the view has no notion of: it selects
+        /// rows and nothing else.
+        pub columns: RefCell<Columns>,
         /// What is being searched for. Empty means nothing is.
         pub needle: RefCell<String>,
         /// What each column is being held to, at most one condition apiece.
@@ -367,6 +377,7 @@ mod imp {
                 sorted: gtk::SortListModel::default(),
                 selection: gtk::MultiSelection::new(None::<gio::ListModel>),
                 anchor: Cell::default(),
+                columns: RefCell::default(),
                 needle: RefCell::default(),
                 filters: RefCell::default(),
                 file: RefCell::default(),
@@ -430,7 +441,7 @@ mod imp {
                 ));
             }
 
-            self.menu_button.set_menu_model(Some(&primary_menu(0)));
+            window.show_primary_menu();
             self.save_button.set_menu_model(Some(&save_menu()));
             self.dialect_button.set_menu_model(Some(&reading_menu()));
             // The banner offers one thing, and only when there is something to
@@ -446,6 +457,7 @@ mod imp {
             // The one thing about resizing a column that GTK leaves to
             // whoever is using it: the last column's right edge.
             grid::setup_resize(&self.column_view);
+            grid::setup_headings(&self.column_view);
 
             window.setup_recents();
             window.setup_search();
@@ -561,6 +573,12 @@ impl CommaWindow {
                 window.select_to(position, 0)
             }),
             action_on("toggle-row", Self::toggle_row),
+            action_on("select-columns-to", |window, column: u32| {
+                window.select_columns_to(window.row_in_sight(), column as usize)
+            }),
+            action_on("toggle-column", |window, column: u32| {
+                window.toggle_column(window.row_in_sight(), column as usize)
+            }),
             action("select-all", |window| {
                 window.select_all();
             }),
@@ -679,6 +697,7 @@ impl CommaWindow {
     }
 
     fn put_up(&self, document: Document) {
+        self.clear_columns();
         self.imp().rows.set_document(document);
         self.rebuild_columns();
         self.show_filters();
@@ -793,6 +812,7 @@ impl CommaWindow {
                 // just moved, so they follow it before anything reads them
                 // again. Redrawing the grid is what reads them again.
                 self.columns_moved(&at, inserted);
+                self.clear_columns();
                 self.reload();
             }
             Extent::Rows { at, gone, come } => self.reload_rows(at, gone, come),
@@ -864,17 +884,23 @@ impl CommaWindow {
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
+                #[upgrade_or]
+                false,
+                move |column| window.imp().columns.borrow().contains(column)
+            ),
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
                 move |edit| window.cell_edited(edit)
             ),
         );
 
         // Each heading offers what can be done to its own column. Left button
         // sorts, as it did; the other one asks.
-        for index in 0..titles.len() {
-            if let Some(column) = grid::column_at(&imp.column_view, index) {
-                column.set_header_menu(Some(&column_menu(index)));
-            }
+        for column in 0..titles.len() {
+            self.offer_column_menu(column);
         }
+        self.show_selected_columns();
 
         if let Some((column, direction)) = sorted_by
             && column < titles.len()
@@ -948,16 +974,12 @@ impl CommaWindow {
 
         if let Some(on_selection) = operation.on_selection
             && at == AT_CURSOR
-            && let Some((first, rows)) = self.selected_rows()
+            && let Some((was, selected)) = self.selected(operation.axis)
         {
-            let was = self.imp().current.get().map(|cursor| Cursor {
-                position: first,
-                ..cursor
-            });
             self.clear_selection();
-            let extent = (on_selection.change)(&mut document.borrow_mut(), &rows);
+            let extent = (on_selection.change)(&mut document.borrow_mut(), &selected);
             self.apply(extent);
-            self.follow_change(was);
+            self.follow_change(Some(was));
             return;
         }
 

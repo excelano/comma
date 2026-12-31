@@ -85,18 +85,20 @@ const GROUPS: [(&str, &[(&str, Key)]); 5] = [
         ],
     ),
     (
-        translatable("Selecting Rows"),
+        translatable("Selecting Rows and Columns"),
         &[
             (translatable("Extend Up"), Key::Grid("extend-up")),
             (translatable("Extend Down"), Key::Grid("extend-down")),
+            (translatable("Extend Left"), Key::Grid("extend-left")),
+            (translatable("Extend Right"), Key::Grid("extend-right")),
             (translatable("Select Every Row"), Key::Grid("select-all")),
             (
                 translatable("Clear the Selection or Close the Search"),
                 Key::Grid("clear-selection"),
             ),
             (
-                translatable("Delete the Selected Rows"),
-                Key::Grid("delete-rows"),
+                translatable("Delete the Selected Rows or Columns"),
+                Key::Grid("delete-selected"),
             ),
         ],
     ),
