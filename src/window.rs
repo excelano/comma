@@ -608,8 +608,10 @@ impl CommaWindow {
                 // is how a guess is shown, does not come through here, so
                 // arriving means the question has been answered.
                 window.imp().header_is_a_guess.set(false);
-                window.imp().rows.set_header(header);
-                window.rebuild_columns();
+                window.staying_put(|| {
+                    window.imp().rows.set_header(header);
+                    window.rebuild_columns();
+                });
             }),
         ];
         entries.extend(
