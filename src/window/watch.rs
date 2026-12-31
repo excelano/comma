@@ -179,8 +179,8 @@ impl CommaWindow {
             .document()
             .map(|document| document.borrow().dialect())?;
 
-        let (bytes, stamp) = match file.load_contents(gio::Cancellable::NONE) {
-            Ok((bytes, _etag)) => (bytes, stamp(&file)),
+        let (bytes, noted) = match load(&file) {
+            Ok(loaded) => loaded,
             Err(error) => {
                 self.report(Task::Open, &error.to_string());
                 return None;
@@ -194,7 +194,7 @@ impl CommaWindow {
             }
         };
 
-        imp.stamp.replace(stamp);
+        imp.stamp.replace(noted);
         Some(self.show_again(document))
     }
 
@@ -234,13 +234,6 @@ impl CommaWindow {
 
         would_overwrite(stamp(file).as_ref(), imp.stamp.borrow().as_ref())
     }
-
-    /// Remembers the file as it stands, as the thing every later look at it is
-    /// compared against.
-    pub(super) fn note_the_file(&self) {
-        let stamp = self.imp().file.borrow().as_ref().and_then(stamp);
-        self.imp().stamp.replace(stamp);
-    }
 }
 
 /// What to do about a file that has stirred.
@@ -278,6 +271,43 @@ fn would_overwrite(now: Option<&Stamp>, noted: Option<&Stamp>) -> bool {
         // It is gone. Writing it puts it back rather than replacing somebody's
         // work.
         (None, Some(_)) => false,
+    }
+}
+
+/// The contents of a file, and what to note about it for having read them.
+pub(super) fn load(file: &gio::File) -> Result<(glib::Slice<u8>, Option<Stamp>), glib::Error> {
+    let (contents, noted) = read_with(file, || file.load_contents(gio::Cancellable::NONE));
+    contents.map(|(bytes, _etag)| (bytes, noted))
+}
+
+/// Reads a file, and says what it looked like beforehand.
+///
+/// Beforehand, because a write that lands during the reading then shows up as
+/// a change. A stamp taken afterwards would pass that write off as the one
+/// that was read, and Save would replace it without asking.
+fn read_with<T>(file: &gio::File, read: impl FnOnce() -> T) -> (T, Option<Stamp>) {
+    let noted = stamp(file);
+    (read(), noted)
+}
+
+/// What to note about a file Comma has just written `bytes` to, given the
+/// `etag` the write came back with.
+///
+/// The etag alone does not settle it, because a filesystem may give none or
+/// round the time it is made from once the file is closed. Where it disagrees
+/// with the file, the contents say whose write is there.
+pub(super) fn stamp_written(
+    file: &gio::File,
+    bytes: &[u8],
+    etag: Option<glib::GString>,
+) -> Option<Stamp> {
+    let ours = (etag.unwrap_or_default(), bytes.len() as u64);
+    if stamp(file).as_ref() == Some(&ours) {
+        return Some(ours);
+    }
+    match load(file) {
+        Ok((contents, noted)) if *contents == *bytes => noted,
+        _ => Some(ours),
     }
 }
 
@@ -404,6 +434,58 @@ mod tests {
     fn saving_with_nothing_noted_is_not_asked_about() {
         assert!(!would_overwrite(Some(&stamped("1", 10)), None));
         assert!(!would_overwrite(None, None));
+    }
+
+    /// Writes a file the way Save does, and gives back the etag it came with.
+    fn write(file: &Scratch, contents: &str) -> Option<glib::GString> {
+        gio::File::for_path(&file.0)
+            .replace_contents(
+                contents.as_bytes(),
+                None,
+                false,
+                gio::FileCreateFlags::NONE,
+                gio::Cancellable::NONE,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_write_that_lands_while_comma_is_reading_is_not_taken_for_what_it_read() {
+        let file = Scratch::new("during-read", "ours\n");
+        let (contents, noted) = read_with(&gio::File::for_path(&file.0), || {
+            let contents = fs::read(&file.0).unwrap();
+            fs::write(&file.0, "somebody else's\n").unwrap();
+            contents
+        });
+        assert_eq!(contents, b"ours\n");
+        assert!(would_overwrite(file.stamp().as_ref(), noted.as_ref()));
+    }
+
+    #[test]
+    fn a_write_that_lands_after_comma_saves_is_not_taken_for_its_own() {
+        let file = Scratch::new("after-save", "before\n");
+        let etag = write(&file, "ours\n");
+        fs::write(&file.0, "somebody else's\n").unwrap();
+        let noted = stamp_written(&gio::File::for_path(&file.0), b"ours\n", etag);
+        assert!(would_overwrite(file.stamp().as_ref(), noted.as_ref()));
+    }
+
+    #[test]
+    fn a_save_nobody_interrupts_is_known_for_commas_own() {
+        let file = Scratch::new("own-save", "before\n");
+        let etag = write(&file, "ours\n");
+        let noted = stamp_written(&gio::File::for_path(&file.0), b"ours\n", etag);
+        assert!(noted.is_some());
+        assert_eq!(noted, file.stamp());
+    }
+
+    #[test]
+    fn a_save_is_known_by_its_contents_when_the_etag_does_not_settle_it() {
+        let file = Scratch::new("odd-etag", "ours\n");
+        for etag in [None, Some("not the one the file has".into())] {
+            let noted = stamp_written(&gio::File::for_path(&file.0), b"ours\n", etag);
+            assert_eq!(noted, file.stamp());
+        }
     }
 
     #[test]

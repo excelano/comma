@@ -16,7 +16,7 @@ use comma::export::{self, Sheet};
 use crate::pdf;
 use crate::translatable;
 
-use super::CommaWindow;
+use super::{CommaWindow, watch};
 
 /// What Comma can write that it will not read back. Each is output: never
 /// reopened, never offered as Save, and never the document.
@@ -124,8 +124,8 @@ impl CommaWindow {
     }
 
     pub fn open_file(&self, file: &gio::File) {
-        let bytes = match file.load_contents(gio::Cancellable::NONE) {
-            Ok((bytes, _etag)) => bytes,
+        let (bytes, noted) = match watch::load(file) {
+            Ok(loaded) => loaded,
             Err(error) => {
                 return self.report(Task::Open, &error.to_string());
             }
@@ -147,7 +147,7 @@ impl CommaWindow {
         self.guess_header(&bytes, dialect);
 
         self.imp().file.replace(Some(file.clone()));
-        self.note_the_file();
+        self.imp().stamp.replace(noted);
         self.remember_file(file);
         self.watch_file();
         self.show(document);
@@ -200,23 +200,28 @@ impl CommaWindow {
         };
 
         let bytes = document.borrow().to_bytes();
-        if let Err(error) = file.replace_contents(
+        let etag = match file.replace_contents(
             &bytes,
             None,
             false,
             gio::FileCreateFlags::NONE,
             gio::Cancellable::NONE,
         ) {
-            self.report(Task::Save, &error.to_string());
-            return false;
-        }
+            Ok(etag) => etag,
+            Err(error) => {
+                self.report(Task::Save, &error.to_string());
+                return false;
+            }
+        };
 
         document.borrow_mut().mark_saved();
         self.imp().file.replace(Some(file.clone()));
         // What is on disk is Comma's own writing now, and it is this that the
         // next write by anybody else will be told apart from. Save As leaves
         // the old file behind as well, so what is watched moves with it.
-        self.note_the_file();
+        self.imp()
+            .stamp
+            .replace(watch::stamp_written(file, &bytes, etag));
         // Under this name now, whether that is the name it came in under or a
         // new one Save As gave it.
         self.remember_file(file);
