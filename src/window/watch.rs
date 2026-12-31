@@ -97,6 +97,14 @@ impl CommaWindow {
             move |_, _, _, _| window.file_stirred()
         ));
         imp.monitor.replace(Some(monitor));
+
+        // A write that landed after the file was read and before the watch began
+        // raised no event, so the first look is asked for here. With no stamp
+        // there is nothing to compare the file with, and a look would take it
+        // for one that has gone.
+        if imp.stamp.borrow().is_some() {
+            self.file_stirred();
+        }
     }
 
     /// Something happened to the file. Waits for whatever it is to finish
