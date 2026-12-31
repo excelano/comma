@@ -192,6 +192,12 @@ impl Document {
             .unwrap_or(0)
     }
 
+    /// Whether any record has a field at all, which stops at the first that does
+    /// rather than measuring every one of them.
+    pub fn has_columns(&self) -> bool {
+        self.records.iter().any(|record| !record.fields.is_empty())
+    }
+
     /// How many fields this record actually has, which may be fewer than
     /// [`Document::column_count`].
     pub fn field_count(&self, row: usize) -> usize {

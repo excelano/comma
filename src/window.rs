@@ -803,18 +803,18 @@ impl CommaWindow {
     /// Redraws a splice of rows where it is, which keeps every row above it
     /// drawn and the grid where it was scrolled to.
     ///
-    /// One thing a row change can do reaches further than the splice and falls
-    /// back to drawing the grid again: while the header is on, the first record
-    /// is the column titles. Growing the row numbers used to be the other, and
-    /// is not any more, because they are a view of their own to be widened
-    /// where they stand.
+    /// Two things a row change can do reach further than the splice and fall back
+    /// to drawing the grid again. While the header is on, the first record is the
+    /// column titles; and a row put into a file with no columns gives it one, as
+    /// taking that row out again takes the column with it.
     fn reload_rows(&self, at: usize, gone: usize, come: usize) {
         let imp = self.imp();
         let Some(document) = imp.rows.document() else {
             return;
         };
 
-        if imp.rows.header() && at == 0 {
+        let had_columns = imp.column_view.columns().n_items() > 0;
+        if imp.rows.header() && at == 0 || had_columns != document.borrow().has_columns() {
             return self.reload();
         }
 

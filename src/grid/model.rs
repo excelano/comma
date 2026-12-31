@@ -36,10 +36,13 @@ mod imp {
             usize::from(self.header.get())
         }
 
+        /// How many records there are to show. None of them while the file has no
+        /// columns: a row with nothing in it has no height, and GTK aborts on
+        /// laying out rows that have none.
         pub fn rows(&self) -> usize {
             match self.document.borrow().as_ref() {
-                Some(document) => document.borrow().row_count(),
-                None => 0,
+                Some(document) if document.borrow().has_columns() => document.borrow().row_count(),
+                _ => 0,
             }
         }
     }
@@ -65,7 +68,7 @@ mod imp {
         fn item(&self, position: u32) -> Option<glib::Object> {
             let document = self.document.borrow().clone()?;
             let row = position as usize + self.first_row();
-            if row >= document.borrow().row_count() {
+            if row >= self.rows() {
                 return None;
             }
             Some(Row::new(document.clone(), row).upcast())
@@ -144,5 +147,30 @@ impl RowModel {
 
         self.imp().header.set(header);
         self.reload();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use comma::document::Dialect;
+
+    use super::*;
+
+    #[test]
+    fn a_file_with_no_columns_left_shows_no_rows_until_one_comes_back() {
+        let model = RowModel::default();
+        model.set_document(Document::from_bytes(b"a,b\n1,2\n", Dialect::comma()).unwrap());
+        assert_eq!(model.n_items(), 2);
+
+        let document = model.document().unwrap();
+        document.borrow_mut().delete_columns(&[0, 1]);
+        model.reload();
+        assert_eq!(model.n_items(), 0);
+        assert!(model.item(0).is_none());
+
+        document.borrow_mut().undo();
+        model.reload();
+        assert_eq!(model.n_items(), 2);
+        assert!(model.item(0).is_some());
     }
 }
