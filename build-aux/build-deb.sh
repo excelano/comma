@@ -47,6 +47,7 @@ trap restore EXIT
 
 meson setup "$build/meson" "$source_root" --prefix=/usr --buildtype=release
 meson install -C "$build/meson" --destdir "$staging"
+strip --strip-unneeded "$staging/usr/bin/comma"
 
 # mktemp makes a directory only its owner can enter, and dpkg-deb records the
 # staging root as the package's own `./`, so leaving it alone ships a package
