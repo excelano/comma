@@ -316,9 +316,7 @@ impl Document {
     }
 
     pub fn delete_rows(&mut self, rows: &[usize]) -> Extent {
-        let mut rows = rows.to_vec();
-        rows.sort_unstable();
-        rows.dedup();
+        let rows = in_order(rows);
         let (Some(&first), Some(&last)) = (rows.first(), rows.last()) else {
             panic!("deleting rows has to name at least one");
         };
@@ -399,16 +397,44 @@ impl Document {
 
     /// Takes the field at `at` out of every record that has one.
     pub fn delete_column(&mut self, at: usize) -> Extent {
+        self.delete_columns(&[at])
+    }
+
+    /// Takes several columns out as one change. A record too short to reach one
+    /// of them is left as it is there, as it is for a single column.
+    pub fn delete_columns(&mut self, columns: &[usize]) -> Extent {
+        let at = in_order(columns);
+        assert!(!at.is_empty(), "deleting columns has to name at least one");
+
+        // From the right, so that each column is still where it was counted
+        // when its turn comes.
+        let mut changes: Vec<Change> = at.iter().rev().map(|&at| self.without(at)).collect();
+        if changes.len() == 1
+            && let Some(change) = changes.pop()
+        {
+            return self.commit(change);
+        }
+
+        self.commit(Change::Many {
+            changes,
+            extent: Extent::Columns {
+                at,
+                inserted: false,
+            },
+        })
+    }
+
+    fn without(&self, at: usize) -> Change {
         let fields = self
             .rows_reaching(at, |length, at| length > at)
             .map(|row| (row, self.records[row].fields[at].clone()))
             .collect();
 
-        self.commit(Change::Column {
+        Change::Column {
             at,
             fields,
             inserted: false,
-        })
+        }
     }
 
     /// Puts the records in a new order, which names for each position the
@@ -507,4 +533,13 @@ impl Document {
     pub fn mark_modified(&mut self) {
         self.history.mark_unsaved();
     }
+}
+
+/// Rows or columns named in any order, and maybe twice, as each of them once
+/// from the first to the last.
+fn in_order(named: &[usize]) -> Vec<usize> {
+    let mut each = named.to_vec();
+    each.sort_unstable();
+    each.dedup();
+    each
 }

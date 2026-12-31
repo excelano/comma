@@ -11,7 +11,7 @@ mod support;
 
 use support::{dialect, load, read, visible};
 
-use comma::document::{Document, Extent};
+use comma::document::{Dialect, Document, Extent};
 
 /// The file a document would write, as text.
 fn written(document: &Document) -> String {
@@ -301,11 +301,73 @@ fn undoing_a_column_puts_back_the_spelling_of_the_fields_it_took() {
     assert_eq!(
         document.undo(),
         Some(Extent::Columns {
-            at: 1,
+            at: vec![1],
             inserted: true
         })
     );
     assert_eq!(visible(&document.to_bytes()), visible(&original));
+}
+
+#[test]
+fn deleting_columns_apart_takes_each_one_out_of_the_records_that_reach_it() {
+    let mut document = load("ragged.csv");
+    let original = written(&document);
+
+    document.delete_columns(&[3, 0]);
+
+    assert_eq!(written(&document), "b,c\n\n\nf,g,i\n");
+    document.undo();
+    assert_eq!(written(&document), original);
+}
+
+#[test]
+fn deleting_several_columns_is_one_thing_to_undo() {
+    let mut document = Document::from_bytes(b"a,b,c,d\n1,2,3,4", Dialect::comma()).unwrap();
+
+    document.delete_columns(&[0, 1, 3]);
+    assert_eq!(written(&document), "c\n3");
+
+    document.undo();
+    assert_eq!(written(&document), "a,b,c,d\n1,2,3,4");
+    assert!(!document.can_undo());
+
+    document.redo();
+    assert_eq!(written(&document), "c\n3");
+}
+
+#[test]
+fn undoing_several_columns_puts_back_the_spelling_of_every_field() {
+    let name = "odd-quoting.csv";
+    let original = read(name);
+    let mut document = load(name);
+
+    document.delete_columns(&[0, 1]);
+    assert_ne!(visible(&document.to_bytes()), visible(&original));
+    document.undo();
+
+    assert_eq!(visible(&document.to_bytes()), visible(&original));
+}
+
+#[test]
+fn deleting_columns_does_not_mind_the_order_or_a_column_named_twice() {
+    let mut document = Document::from_bytes(b"a,b,c\n", Dialect::comma()).unwrap();
+
+    document.delete_columns(&[0, 2, 0]);
+
+    assert_eq!(written(&document), "b\n");
+}
+
+#[test]
+fn deleting_several_columns_says_where_each_of_them_was() {
+    let mut document = Document::from_bytes(b"a,b,c,d\n", Dialect::comma()).unwrap();
+    let moved = |inserted| Extent::Columns {
+        at: vec![1, 3],
+        inserted,
+    };
+
+    assert_eq!(document.delete_columns(&[3, 1]), moved(false));
+    assert_eq!(document.undo(), Some(moved(true)));
+    assert_eq!(document.redo(), Some(moved(false)));
 }
 
 #[test]
@@ -359,7 +421,7 @@ fn a_structural_change_is_one_thing_to_undo() {
     assert_eq!(
         document.undo(),
         Some(Extent::Columns {
-            at: 1,
+            at: vec![1],
             inserted: false
         })
     );
@@ -502,6 +564,10 @@ fn changes() -> Vec<Change> {
         }),
         ("a deleted first column", |document| {
             document.delete_column(0)
+        }),
+        ("every other column deleted", |document| {
+            let columns: Vec<usize> = (0..document.column_count()).step_by(2).collect();
+            document.delete_columns(&columns)
         }),
     ]
 }

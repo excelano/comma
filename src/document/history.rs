@@ -73,7 +73,7 @@ pub(super) struct Edit {
 
 /// How much of the file a change moved, which is as much as a view needs to
 /// know to draw it again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Extent {
     /// One record reads differently and everything else is where it was.
     Record(usize),
@@ -81,10 +81,12 @@ pub enum Extent {
     /// their place. Every record after the splice is the record it was, so a
     /// view redraws that stretch and keeps its place in the rest.
     Rows { at: usize, gone: usize, come: usize },
-    /// A column at `at` was put in or taken out, so every column after it is
-    /// somewhere else now. Anything holding a column by its number — a filter
-    /// on one — is told which way it moved rather than being thrown away.
-    Columns { at: usize, inserted: bool },
+    /// The columns listed in `at` were put in or taken out, so every column
+    /// after them is somewhere else now. Anything holding a column by its number
+    /// — a filter on one — is told which way it moved rather than being thrown
+    /// away. They are in order, and numbered as they are in the file that has
+    /// them.
+    Columns { at: Vec<usize>, inserted: bool },
     /// Enough moved that nothing can be assumed to be where it was, and no
     /// smaller description would be worth the reading.
     Shape,
@@ -159,7 +161,7 @@ impl Change {
                 // Taking a change back does the opposite of what it did, so an
                 // insert undone is a column going away.
                 Extent::Columns {
-                    at: *at,
+                    at: vec![*at],
                     inserted: *inserted == forward,
                 }
             }
@@ -168,12 +170,12 @@ impl Change {
                     for change in changes {
                         change.apply(records, true);
                     }
-                    *extent
+                    extent.clone()
                 } else {
                     for change in changes.iter().rev() {
                         change.apply(records, false);
                     }
-                    extent.reversed()
+                    extent.clone().reversed()
                 }
             }
             Self::Order { order } => {

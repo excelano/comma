@@ -275,6 +275,19 @@ impl Filters {
         }
     }
 
+    /// Follows several columns being put in or taken out together. `at` is in
+    /// order and numbers them as they are in the file that has them.
+    pub fn columns_moved(&mut self, at: &[usize], inserted: bool) {
+        match inserted {
+            true => at.iter().for_each(|&column| self.column_inserted(column)),
+            // From the right, so that each is still where it was counted.
+            false => at
+                .iter()
+                .rev()
+                .for_each(|&column| self.column_deleted(column)),
+        }
+    }
+
     /// Drops the conditions on columns a file no longer has, for a file read
     /// again and come back narrower. Says whether any went.
     ///
@@ -456,6 +469,30 @@ mod tests {
 
         assert_eq!(filters.len(), 1, "the condition on column 1 went with it");
         assert_eq!(filters.on(2), Some(&Condition::IsNotEmpty));
+    }
+
+    #[test]
+    fn conditions_follow_several_columns_going_and_coming_back() {
+        let mut filters = Filters::default();
+        for column in [0, 2, 3, 5] {
+            filters.set(column, Condition::Is(column.to_string()));
+        }
+        let held = |filters: &Filters| -> Vec<(usize, String)> {
+            let value = |condition: &Condition| condition.values().0.to_string();
+            filters.iter().map(|(at, on)| (at, value(on))).collect()
+        };
+
+        filters.columns_moved(&[1, 3, 4], false);
+        let kept = |columns: [usize; 3]| -> Vec<(usize, String)> {
+            columns
+                .into_iter()
+                .zip(["0", "2", "5"].map(String::from))
+                .collect()
+        };
+        assert_eq!(held(&filters), kept([0, 1, 2]));
+
+        filters.columns_moved(&[1, 3, 4], true);
+        assert_eq!(held(&filters), kept([0, 2, 5]));
     }
 
     #[test]

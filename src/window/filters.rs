@@ -93,15 +93,11 @@ impl CommaWindow {
         self.imp().filters.borrow_mut().clear();
     }
 
-    /// Follows a column being put in or taken out, so that a condition stays on
+    /// Follows columns being put in or taken out, so that a condition stays on
     /// the column it was about. A condition whose own column has gone goes with
     /// it: there is nothing left for it to be about.
-    pub(super) fn columns_moved(&self, at: usize, inserted: bool) {
-        let mut filters = self.imp().filters.borrow_mut();
-        match inserted {
-            true => filters.column_inserted(at),
-            false => filters.column_deleted(at),
-        }
+    pub(super) fn columns_moved(&self, at: &[usize], inserted: bool) {
+        self.imp().filters.borrow_mut().columns_moved(at, inserted);
     }
 
     fn set_filter(&self, column: usize, condition: Condition) {

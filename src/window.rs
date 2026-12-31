@@ -789,10 +789,10 @@ impl CommaWindow {
                 self.show_state();
             }
             Extent::Columns { at, inserted } => {
-                // The conditions are held by column number and a column has
+                // The conditions are held by column number and columns have
                 // just moved, so they follow it before anything reads them
                 // again. Redrawing the grid is what reads them again.
-                self.columns_moved(at, inserted);
+                self.columns_moved(&at, inserted);
                 self.reload();
             }
             Extent::Rows { at, gone, come } => self.reload_rows(at, gone, come),
