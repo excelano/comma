@@ -43,7 +43,7 @@ use files::{Format, Task};
 use menus::{PRESETS, column_menu, preset, primary_menu, reading_menu, save_menu};
 use place::Tool;
 use recent::Recent;
-use watch::Adrift;
+use watch::{Adrift, Stamp};
 
 pub use cursor::key_for;
 
@@ -262,7 +262,7 @@ mod imp {
         /// What that file looked like when Comma last read or wrote it. What
         /// it looks like now is compared against this to tell somebody else's
         /// write from our own.
-        pub stamp: RefCell<Option<(glib::GString, u64)>>,
+        pub stamp: RefCell<Option<Stamp>>,
         /// Watches the file for writes made anywhere else. None when there is
         /// no file, or when the filesystem will not be watched.
         pub monitor: RefCell<Option<gio::FileMonitor>>,

@@ -36,6 +36,9 @@ use super::files::Task;
 /// being true.
 const SETTLE: Duration = Duration::from_millis(250);
 
+/// What the filesystem last recorded about a file, and how big it is.
+pub type Stamp = (glib::GString, u64);
+
 /// What the file on disk is doing that the document is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Adrift {
@@ -123,11 +126,18 @@ impl CommaWindow {
             return;
         };
 
-        match stamp(&file) {
-            // Gone, or no longer readable, which from here is the same thing:
-            // what is on screen is the only copy left.
-            None => {
-                if let Some(document) = imp.rows.document() {
+        // Reading it again under someone's hands would take the cell they are
+        // typing in out from under them. The banner waits, and they can ask for
+        // it when they have finished.
+        let busy = self.is_modified() || self.typing();
+        let response = response(stamp(&file).as_ref(), imp.stamp.borrow().as_ref(), busy);
+        match response {
+            Response::Nothing => self.show_adrift(None),
+            Response::Reload => self.show_what_changed(),
+            Response::Warn(adrift) => {
+                if adrift == Adrift::Gone
+                    && let Some(document) = imp.rows.document()
+                {
                     // Modified means differing from the file, and a document
                     // whose file has gone differs from it as far as anything
                     // can. Saying so is also what puts Save back within reach,
@@ -135,24 +145,13 @@ impl CommaWindow {
                     document.borrow_mut().mark_modified();
                     self.show_state();
                 }
-                self.show_adrift(Some(Adrift::Gone));
+                self.show_adrift(Some(adrift));
             }
-            // Comma's own last write, or a touch that changed nothing.
-            Some(stamp) if Some(&stamp) == imp.stamp.borrow().as_ref() => self.show_adrift(None),
-            Some(_) => self.file_changed(),
         }
     }
 
-    /// The file says something else now. Whether that can simply be shown
-    /// depends on whether anything would be lost by showing it.
-    fn file_changed(&self) {
-        // Reading it again under someone's hands would take the cell they are
-        // typing in out from under them. The banner waits, and they can ask for
-        // it when they have finished.
-        if self.is_modified() || self.typing() {
-            return self.show_adrift(Some(Adrift::Changed));
-        }
-
+    /// Shows what the file says now, and says that it did.
+    fn show_what_changed(&self) {
         let Some(spoken_for) = self.read_the_file_again() else {
             return;
         };
@@ -233,15 +232,7 @@ impl CommaWindow {
             return false;
         }
 
-        match (stamp(file), imp.stamp.borrow().as_ref()) {
-            // Never read from a file, so there is nothing of anyone else's here
-            // to write over.
-            (_, None) => false,
-            (Some(now), Some(ours)) => now != *ours,
-            // It is gone. Writing it puts it back rather than replacing
-            // somebody's work.
-            (None, Some(_)) => false,
-        }
+        would_overwrite(stamp(file).as_ref(), imp.stamp.borrow().as_ref())
     }
 
     /// Remembers the file as it stands, as the thing every later look at it is
@@ -252,13 +243,51 @@ impl CommaWindow {
     }
 }
 
+/// What to do about a file that has stirred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Response {
+    /// It is as Comma left it.
+    Nothing,
+    /// It says something else and nothing would be lost by showing it.
+    Reload,
+    /// The user has to be told, and what happens next is theirs to decide.
+    Warn(Adrift),
+}
+
+/// Weighs the file as it is `now` against the one Comma `noted`. `busy` is
+/// whether reading it again would take something away from the user.
+fn response(now: Option<&Stamp>, noted: Option<&Stamp>, busy: bool) -> Response {
+    match now {
+        // Gone, or no longer readable, which from here is the same thing: what
+        // is on screen is the only copy left.
+        None => Response::Warn(Adrift::Gone),
+        // Comma's own last write, or a touch that changed nothing.
+        Some(_) if now == noted => Response::Nothing,
+        Some(_) if busy => Response::Warn(Adrift::Changed),
+        Some(_) => Response::Reload,
+    }
+}
+
+/// Whether writing the file would replace something Comma has not read.
+fn would_overwrite(now: Option<&Stamp>, noted: Option<&Stamp>) -> bool {
+    match (now, noted) {
+        (Some(now), Some(noted)) => now != noted,
+        // Never read from a file, so there is nothing of anyone else's here to
+        // write over.
+        (_, None) => false,
+        // It is gone. Writing it puts it back rather than replacing somebody's
+        // work.
+        (None, Some(_)) => false,
+    }
+}
+
 /// What a file looks like from outside, closely enough to tell one write from
 /// another: what the filesystem last recorded about it, and how big it is.
 ///
 /// The etag is the first of those and the one that matters, because it is what
 /// changes when contents do. Size comes along because a file rewritten within
 /// the same clock tick can carry the etag it had.
-fn stamp(file: &gio::File) -> Option<(glib::GString, u64)> {
+fn stamp(file: &gio::File) -> Option<Stamp> {
     let info = file
         .query_info(
             "etag::value,standard::size",
@@ -267,4 +296,149 @@ fn stamp(file: &gio::File) -> Option<(glib::GString, u64)> {
         )
         .ok()?;
     Some((info.etag()?, info.size() as u64))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::SystemTime;
+
+    use super::*;
+
+    fn stamped(etag: &str, size: u64) -> Stamp {
+        (etag.into(), size)
+    }
+
+    /// A file on disk for one test, gone again when the test is over.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str, contents: &str) -> Self {
+            let name = format!("comma-watch-{}-{name}.csv", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            fs::write(&path, contents).unwrap();
+            Self(path)
+        }
+
+        fn stamp(&self) -> Option<Stamp> {
+            stamp(&gio::File::for_path(&self.0))
+        }
+
+        fn set_modified(&self, seconds: u64) {
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+            let file = fs::File::options().write(true).open(&self.0).unwrap();
+            file.set_modified(time).unwrap();
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_file_as_comma_left_it_needs_nothing_done() {
+        let ours = stamped("1", 10);
+        for busy in [false, true] {
+            assert_eq!(response(Some(&ours), Some(&ours), busy), Response::Nothing);
+        }
+    }
+
+    #[test]
+    fn a_changed_file_is_reloaded_when_nothing_would_be_lost() {
+        let (now, ours) = (stamped("2", 10), stamped("1", 10));
+        assert_eq!(response(Some(&now), Some(&ours), false), Response::Reload);
+    }
+
+    #[test]
+    fn a_changed_file_is_never_reloaded_over_unsaved_work() {
+        let (now, ours) = (stamped("2", 10), stamped("1", 10));
+        assert_eq!(
+            response(Some(&now), Some(&ours), true),
+            Response::Warn(Adrift::Changed)
+        );
+    }
+
+    #[test]
+    fn a_file_that_has_gone_is_said_to_have_gone() {
+        let ours = stamped("1", 10);
+        for busy in [false, true] {
+            assert_eq!(
+                response(None, Some(&ours), busy),
+                Response::Warn(Adrift::Gone)
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_comes_back_after_none_was_noted_is_a_changed_one() {
+        let now = stamped("1", 10);
+        assert_eq!(response(Some(&now), None, false), Response::Reload);
+        assert_eq!(
+            response(Some(&now), None, true),
+            Response::Warn(Adrift::Changed)
+        );
+    }
+
+    #[test]
+    fn saving_over_somebody_elses_write_has_to_be_asked_about() {
+        let ours = stamped("1", 10);
+        assert!(would_overwrite(Some(&stamped("2", 10)), Some(&ours)));
+        assert!(would_overwrite(Some(&stamped("1", 11)), Some(&ours)));
+    }
+
+    #[test]
+    fn saving_over_what_comma_read_is_not_asked_about() {
+        let ours = stamped("1", 10);
+        assert!(!would_overwrite(Some(&ours), Some(&ours)));
+    }
+
+    #[test]
+    fn saving_a_file_that_has_gone_puts_it_back_without_asking() {
+        assert!(!would_overwrite(None, Some(&stamped("1", 10))));
+    }
+
+    #[test]
+    fn saving_with_nothing_noted_is_not_asked_about() {
+        assert!(!would_overwrite(Some(&stamped("1", 10)), None));
+        assert!(!would_overwrite(None, None));
+    }
+
+    #[test]
+    fn a_file_left_alone_keeps_its_stamp() {
+        let file = Scratch::new("alone", "a,b\n");
+        let before = file.stamp();
+        assert!(before.is_some());
+        fs::read(&file.0).unwrap();
+        assert_eq!(file.stamp(), before);
+    }
+
+    #[test]
+    fn a_rewrite_of_the_same_size_changes_the_stamp() {
+        let file = Scratch::new("same-size", "a,b\n");
+        file.set_modified(1_000);
+        let before = file.stamp();
+        fs::write(&file.0, "c,d\n").unwrap();
+        file.set_modified(2_000);
+        assert_ne!(file.stamp(), before);
+    }
+
+    #[test]
+    fn a_rewrite_within_the_same_tick_changes_the_stamp() {
+        let file = Scratch::new("same-tick", "a,b\n");
+        file.set_modified(1_000);
+        let before = file.stamp();
+        fs::write(&file.0, "a,b,c\n").unwrap();
+        file.set_modified(1_000);
+        assert_ne!(file.stamp(), before);
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_has_no_stamp() {
+        let file = Scratch::new("gone", "a,b\n");
+        fs::remove_file(&file.0).unwrap();
+        assert_eq!(file.stamp(), None);
+    }
 }
