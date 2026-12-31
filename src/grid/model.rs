@@ -161,6 +161,16 @@ impl RowModel {
             .collect();
     }
 
+    /// Says that somebody typed in one record. The view is showing what they
+    /// typed already, so there is nothing to draw, but a row still held for
+    /// sorting has to work out again where it goes.
+    pub fn row_edited(&self, row: usize) {
+        let held = self.imp().held.borrow();
+        if let Some(row) = held.get(&row).and_then(glib::WeakRef::upgrade) {
+            row.forget_sort_key();
+        }
+    }
+
     /// Says that one record of the document now reads differently, so the view
     /// draws that row again and leaves the rest alone. A record the header
     /// toggle has taken out of the body is not a row here and is ignored.
@@ -190,6 +200,8 @@ impl RowModel {
 
 #[cfg(test)]
 mod tests {
+    use std::cmp::Ordering;
+
     use comma::document::Dialect;
 
     use super::*;
@@ -245,5 +257,20 @@ mod tests {
 
         model.row_changed(0);
         assert_ne!(model.item(0), before);
+    }
+
+    #[test]
+    fn a_row_edited_after_a_sort_is_sorted_by_what_it_says_now() {
+        let model = RowModel::default();
+        model.set_document(Document::from_bytes(b"1\n2\n", Dialect::comma()).unwrap());
+        let row = |at| model.item(at).and_downcast::<Row>().unwrap();
+        let (first, second) = (row(0), row(1));
+        assert_eq!(first.compare(&second, 0), Ordering::Less);
+
+        let document = model.document().unwrap();
+        document.borrow_mut().set_value(0, 0, "3");
+        model.row_edited(0);
+
+        assert_eq!(first.compare(&second, 0), Ordering::Greater);
     }
 }

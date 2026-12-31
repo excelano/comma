@@ -941,6 +941,7 @@ impl CommaWindow {
         document
             .borrow_mut()
             .set_value(edit.row, edit.column, edit.value);
+        self.imp().rows.row_edited(edit.row);
         self.show_state();
 
         if edit.moving_on {

@@ -50,31 +50,37 @@ pub fn kind(value: &str) -> Kind<'_> {
     }
 }
 
-/// Which group a value sorts in. Blank cells go last, because a cell holding
-/// nothing is the absence of a value rather than a small one. Pointing the
-/// column the other way turns that around with everything else; keeping blanks
-/// at the bottom either way would need the sort to know its own direction, and
-/// a comparison does not.
-fn rank(value: &str) -> u8 {
-    match kind(value) {
-        Kind::Number(_) => 0,
-        Kind::Text(_) => 1,
-        Kind::Blank => 2,
-    }
+/// Where a value goes when its column is sorted: numbers before text, text
+/// before blanks, and like with like within each group.
+///
+/// Blank cells go last, because a cell holding nothing is the absence of a value
+/// rather than a small one. Pointing the column the other way turns that around
+/// with everything else; keeping blanks at the bottom either way would need the
+/// sort to know its own direction, and a comparison does not.
+///
+/// Worked out once for a value and then compared as often as it takes, because
+/// reading a number and collating text both cost far more than comparing what
+/// comes of them.
+#[derive(Debug, PartialEq, PartialOrd)]
+pub enum SortKey {
+    Number(f64),
+    Text(glib::CollationKey),
+    Blank(glib::CollationKey),
 }
 
-/// The order a column goes in when it is sorted: numbers before text, text
-/// before blanks, and like with like within each group.
-pub fn compare(left: &str, right: &str) -> Ordering {
-    rank(left)
-        .cmp(&rank(right))
-        .then_with(|| match (kind(left), kind(right)) {
-            // Both are finite, so the comparison always has an answer.
-            (Kind::Number(left), Kind::Number(right)) => {
-                left.partial_cmp(&right).unwrap_or(Ordering::Equal)
-            }
-            _ => collate(left, right),
-        })
+impl SortKey {
+    pub fn new(value: &str) -> Self {
+        match kind(value) {
+            Kind::Number(number) => Self::Number(number),
+            Kind::Text(text) => Self::Text(text.into()),
+            Kind::Blank => Self::Blank(value.into()),
+        }
+    }
+
+    pub fn compare(&self, other: &Self) -> Ordering {
+        // Every number here is finite, so the comparison always has an answer.
+        self.partial_cmp(other).unwrap_or(Ordering::Equal)
+    }
 }
 
 /// Where a value sits relative to another, when the two are the same kind of
@@ -105,7 +111,7 @@ mod tests {
 
     fn sorted(values: &[&str]) -> Vec<String> {
         let mut values: Vec<String> = values.iter().map(|value| value.to_string()).collect();
-        values.sort_by(|left, right| compare(left, right));
+        values.sort_by(|left, right| SortKey::new(left).compare(&SortKey::new(right)));
         values
     }
 

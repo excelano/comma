@@ -301,15 +301,11 @@ fn data_column(
 /// Giving a column a sorter is what makes its header a thing you can click, and
 /// what puts the arrow there once you have.
 fn value_sorter(index: usize) -> gtk::CustomSorter {
-    gtk::CustomSorter::new(move |left, right| {
-        let value = |object: &glib::Object| {
-            object
-                .downcast_ref::<Row>()
-                .expect("the model holds Rows")
-                .value(index)
-        };
-        comma::value::compare(&value(left), &value(right)).into()
-    })
+    gtk::CustomSorter::new(move |left, right| as_row(left).compare(as_row(right), index).into())
+}
+
+fn as_row(object: &glib::Object) -> &Row {
+    object.downcast_ref().expect("the model holds Rows")
 }
 
 fn as_cell(item: &glib::Object) -> &gtk::ColumnViewCell {
