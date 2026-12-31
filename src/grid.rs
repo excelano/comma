@@ -285,3 +285,16 @@ fn as_cell(item: &glib::Object) -> &gtk::ColumnViewCell {
     item.downcast_ref::<gtk::ColumnViewCell>()
         .expect("a column view factory is handed cells")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_gutter_is_as_wide_as_the_last_row_number() {
+        assert_eq!(gutter_digits(9), 1);
+        assert_eq!(gutter_digits(10), 2);
+        assert_eq!(gutter_digits(99_999), 5);
+        assert_eq!(gutter_digits(100_000), 6);
+    }
+}

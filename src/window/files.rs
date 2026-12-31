@@ -485,3 +485,47 @@ pub(super) fn folder_of(file: &gio::File) -> String {
         Err(_) => folder.display().to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_export_is_named_after_the_file_with_its_own_extension() {
+        assert_eq!(export_name("data.csv", Format::Pdf), "data.pdf");
+        assert_eq!(export_name("data.csv", Format::Html), "data.html");
+        assert_eq!(export_name("data.csv", Format::Ods), "data.ods");
+    }
+
+    #[test]
+    fn only_the_last_extension_gives_way_to_the_exports() {
+        assert_eq!(export_name("2026.q1.csv", Format::Pdf), "2026.q1.pdf");
+        assert_eq!(export_name("Untitled", Format::Pdf), "Untitled.pdf");
+    }
+
+    fn folder(path: std::path::PathBuf) -> String {
+        folder_of(&gio::File::for_path(path))
+    }
+
+    #[test]
+    fn a_folder_under_home_is_written_with_a_tilde() {
+        assert_eq!(folder(glib::home_dir().join("data.csv")), "~");
+        assert_eq!(folder(glib::home_dir().join("a/b/data.csv")), "~/a/b");
+    }
+
+    #[test]
+    fn a_folder_outside_home_is_written_out_in_full() {
+        assert_eq!(folder("/nowhere/much/data.csv".into()), "/nowhere/much");
+    }
+
+    #[test]
+    fn a_folder_that_only_starts_like_home_is_not_home() {
+        let mut neighbour = glib::home_dir().into_os_string();
+        neighbour.push("-old");
+        let neighbour = std::path::PathBuf::from(neighbour);
+        assert_eq!(
+            folder(neighbour.join("data.csv")),
+            neighbour.display().to_string()
+        );
+    }
+}

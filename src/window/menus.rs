@@ -317,3 +317,23 @@ fn preset_label(id: &str) -> String {
         other => other.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_preset_is_found_by_its_id_and_by_its_dialect() {
+        for (id, dialect) in PRESETS {
+            assert_eq!(preset(id), Some(dialect));
+            assert_eq!(preset_id(dialect), Some(id));
+        }
+    }
+
+    #[test]
+    fn a_delimiter_that_is_not_a_preset_has_no_id() {
+        let colon = Dialect::new(':', '"').unwrap();
+        assert_eq!(preset_id(colon), None);
+        assert_eq!(preset("colon"), None);
+    }
+}

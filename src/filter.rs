@@ -477,4 +477,67 @@ mod tests {
             "nothing left to drop, so nothing changed"
         );
     }
+
+    #[test]
+    fn does_not_contain_and_is_not_show_what_their_opposites_hide() {
+        let values = ["active", "inactive", "Active", ""];
+
+        assert_eq!(
+            shows(&condition(Operator::DoesNotContain, "active", ""), &values),
+            [""]
+        );
+        assert_eq!(
+            shows(&condition(Operator::IsNot, "active", ""), &values),
+            ["inactive", ""]
+        );
+    }
+
+    #[test]
+    fn a_condition_gives_back_the_operator_and_values_it_was_built_from() {
+        for operator in Operator::ALL {
+            let given = ["10", "20"];
+            let expected = match operator.values() {
+                0 => ("", ""),
+                1 => ("10", ""),
+                _ => ("10", "20"),
+            };
+            let built = condition(operator, given[0], given[1]);
+
+            assert_eq!(built.operator(), operator);
+            assert_eq!(built.values(), expected, "{operator:?}");
+        }
+    }
+
+    #[test]
+    fn an_operator_asks_for_as_many_values_as_it_needs() {
+        assert_eq!(Operator::IsEmpty.values(), 0);
+        assert_eq!(Operator::IsNotEmpty.values(), 0);
+        assert_eq!(Operator::Is.values(), 1);
+        assert_eq!(Operator::Between.values(), 2);
+    }
+
+    #[test]
+    fn clearing_a_column_leaves_the_conditions_on_the_others() {
+        let mut filters = Filters::default();
+        filters.set(1, Condition::IsEmpty);
+        filters.set(3, Condition::IsNotEmpty);
+
+        assert!(filters.clear_column(1));
+        assert_eq!(filters.on(1), None);
+        assert_eq!(filters.on(3), Some(&Condition::IsNotEmpty));
+        assert!(!filters.clear_column(1), "there was nothing left to clear");
+    }
+
+    #[test]
+    fn clearing_every_filter_shows_every_row() {
+        let mut filters = Filters::default();
+        filters.set(0, Condition::IsEmpty);
+        assert!(!filters.is_empty());
+        assert!(!filters.admits(|_| "x"));
+
+        filters.clear();
+
+        assert!(filters.is_empty());
+        assert!(filters.admits(|_| "x"));
+    }
 }
