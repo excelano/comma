@@ -4,6 +4,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::gio;
@@ -28,6 +29,11 @@ mod imp {
         /// say how many items came and went, and the document it reads has
         /// already changed by the time it is asked.
         pub reported: Cell<u32>,
+        /// The rows handed out and still held by somebody, by the record each is
+        /// showing. A sorted view holds every one of them and goes on comparing
+        /// them long after records above have come and gone, so they are kept
+        /// pointing at the records they were made for.
+        pub held: RefCell<HashMap<usize, glib::WeakRef<Row>>>,
     }
 
     impl RowModel {
@@ -71,7 +77,13 @@ mod imp {
             if row >= self.rows() {
                 return None;
             }
-            Some(Row::new(document.clone(), row).upcast())
+            let mut held = self.held.borrow_mut();
+            if let Some(row) = held.get(&row).and_then(glib::WeakRef::upgrade) {
+                return Some(row.upcast());
+            }
+            let made = Row::new(document.clone(), row);
+            held.insert(row, made.downgrade());
+            Some(made.upcast())
         }
     }
 }
@@ -100,6 +112,7 @@ impl RowModel {
     /// The view is told that every row it knows about is gone and these are the
     /// rows there are now.
     pub fn reload(&self) {
+        self.imp().held.borrow_mut().clear();
         let removed = self.imp().reported.replace(self.n_items());
         self.items_changed(0, removed, self.n_items());
     }
@@ -121,8 +134,31 @@ impl RowModel {
     /// record, which moves more of the grid than this can describe.
     pub fn rows_changed(&self, at: usize, gone: usize, come: usize) {
         let position = at.saturating_sub(self.imp().first_row()) as u32;
+        self.move_held(at, gone, come);
         self.imp().reported.set(self.n_items());
         self.items_changed(position, gone as u32, come as u32);
+    }
+
+    /// Follows a splice in the rows handed out: the ones after it are moved
+    /// along, and the ones it took are left showing nothing.
+    fn move_held(&self, at: usize, gone: usize, come: usize) {
+        let mut held = self.imp().held.borrow_mut();
+        *held = held
+            .drain()
+            .filter_map(|(index, row)| {
+                let shown = row.upgrade()?;
+                if index < at {
+                    return Some((index, row));
+                }
+                if index < at + gone {
+                    shown.let_go();
+                    return None;
+                }
+                let index = index - gone + come;
+                shown.move_to(index);
+                Some((index, row))
+            })
+            .collect();
     }
 
     /// Says that one record of the document now reads differently, so the view
@@ -133,6 +169,8 @@ impl RowModel {
             return;
         };
         if (position as u32) < self.n_items() {
+            // The view draws a row again only when it is handed another object.
+            self.imp().held.borrow_mut().remove(&row);
             self.items_changed(position as u32, 1, 1);
         }
     }
@@ -172,5 +210,40 @@ mod tests {
         model.reload();
         assert_eq!(model.n_items(), 2);
         assert!(model.item(0).is_some());
+    }
+
+    fn values(model: &RowModel, rows: &[Row]) -> Vec<String> {
+        assert!(model.n_items() > 0);
+        rows.iter().map(|row| row.value(0)).collect()
+    }
+
+    #[test]
+    fn a_row_held_on_to_still_shows_its_own_record_after_others_come_and_go() {
+        let model = RowModel::default();
+        model.set_document(Document::from_bytes(b"a\nb\nc\nd\ne\n", Dialect::comma()).unwrap());
+        let held: Vec<Row> = (0..5)
+            .map(|at| model.item(at).and_downcast().unwrap())
+            .collect();
+        let document = model.document().unwrap();
+
+        document.borrow_mut().delete_row(1);
+        model.rows_changed(1, 1, 0);
+        assert_eq!(values(&model, &held), ["a", "", "c", "d", "e"]);
+
+        document.borrow_mut().insert_row(0);
+        model.rows_changed(0, 0, 1);
+        assert_eq!(values(&model, &held), ["a", "", "c", "d", "e"]);
+        assert_eq!(held[4].index(), 4);
+    }
+
+    #[test]
+    fn a_row_that_changed_is_a_new_one_so_that_the_view_draws_it_again() {
+        let model = RowModel::default();
+        model.set_document(Document::from_bytes(b"a\nb\n", Dialect::comma()).unwrap());
+        let before = model.item(0);
+        assert_eq!(model.item(0), before);
+
+        model.row_changed(0);
+        assert_ne!(model.item(0), before);
     }
 }

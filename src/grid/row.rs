@@ -45,6 +45,15 @@ impl Row {
         row
     }
 
+    pub(super) fn move_to(&self, index: usize) {
+        self.imp().index.set(index);
+    }
+
+    /// For a row whose record is no longer in the file.
+    pub(super) fn let_go(&self) {
+        self.imp().document.replace(None);
+    }
+
     /// Which record of the file this is, counting from zero, which is how the
     /// document is addressed.
     pub fn index(&self) -> usize {
