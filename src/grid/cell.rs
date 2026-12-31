@@ -109,6 +109,10 @@ mod imp {
         /// The list item this cell was put in, which is what GTK moves when rows
         /// move, and so the one thing here that still knows where the row is.
         pub item: RefCell<glib::WeakRef<gtk::ColumnViewCell>>,
+        /// Whether the mouse is being listened for yet. The table's cell, which
+        /// is what does the listening, is not around this one until after it has
+        /// been set up, so that waits for the first value to be shown.
+        pub listening: Value<bool>,
         /// Whether the column this cell is in is selected.
         pub selected: Value<bool>,
         /// What to ask which record a position is showing.
@@ -515,7 +519,11 @@ pub(super) fn setup(
         tooltip.set_text(Some(&imp.label.text()));
         true
     });
+}
 
+/// Listens for the mouse on the whole of the table's cell. This one stops short
+/// of its edges, and a press in the space between is still a press on the cell.
+fn connect_clicks(cell: &Cell, around: &gtk::Widget) {
     // A double click opens a cell. A single one only says where you are, which
     // is what focusing the table's cell does.
     let clicks = gtk::GestureClick::new();
@@ -534,7 +542,7 @@ pub(super) fn setup(
             }
         }
     ));
-    cell.add_controller(clicks);
+    around.add_controller(clicks);
 
     // The other button asks what can be done here, which first means saying
     // where here is.
@@ -543,6 +551,8 @@ pub(super) fn setup(
     menu.connect_pressed(glib::clone!(
         #[weak]
         cell,
+        #[weak]
+        around,
         move |gesture, _, x, y| {
             gesture.set_state(gtk::EventSequenceState::Claimed);
             cell.focus_item();
@@ -551,14 +561,14 @@ pub(super) fn setup(
             if !selected {
                 cell.clear_selection();
             }
-            let at = super::point_in(cell.upcast_ref(), gtk::ColumnView::static_type(), x, y);
+            let at = super::point_in(&around, gtk::ColumnView::static_type(), x, y);
             if let Some((x, y)) = at {
                 cell.activate_action("win.cell-menu", Some(&(x, y).to_variant()))
                     .unwrap_or_default();
             }
         }
     ));
-    cell.add_controller(menu);
+    around.add_controller(menu);
 }
 
 /// Shows the value this cell's row holds in this cell's column, and says what it
@@ -583,6 +593,12 @@ pub(super) fn bind(item: &gtk::ColumnViewCell, column: usize, title: &str, selec
     imp.label.set_size_request(-1, cell.height_for(&value));
     imp.column.set(column);
     cell.show_selected(selected);
+    if !imp.listening.get()
+        && let Some(around) = cell.parent()
+    {
+        imp.listening.set(true);
+        connect_clicks(&cell, &around);
+    }
 
     // What a screen reader says on reaching this cell. The column view supplies
     // the table around it; this is the cell's own part of the answer, and a
