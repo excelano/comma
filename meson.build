@@ -1,7 +1,7 @@
 project(
   'comma',
   'rust',
-  version: '0.1.16',
+  version: '0.1.17',
   license: 'MIT',
   meson_version: '>= 1.0.0',
 )
