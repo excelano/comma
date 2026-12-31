@@ -190,6 +190,14 @@ fn places(value: &str, bound: &str, ways: &[Ordering]) -> bool {
     value::compare_alike(value, bound).is_some_and(|order| ways.contains(&order))
 }
 
+/// How a change to the file came about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Change,
+    Undo,
+    Redo,
+}
+
 /// The conditions in force, at most one per column, held in column order so
 /// that they read across the way the table does.
 ///
@@ -199,6 +207,10 @@ fn places(value: &str, bound: &str, ways: &[Ordering]) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Filters {
     conditions: Vec<(usize, Condition)>,
+    /// What went with each lot of columns that undoing would bring back, and
+    /// that redoing would.
+    for_undo: Vec<Vec<(usize, Condition)>>,
+    for_redo: Vec<Vec<(usize, Condition)>>,
 }
 
 impl Filters {
@@ -229,8 +241,9 @@ impl Filters {
         }
     }
 
+    /// Takes every condition off, including any an undo would have brought back.
     pub fn clear(&mut self) {
-        self.conditions.clear();
+        *self = Self::default();
     }
 
     pub fn on(&self, column: usize) -> Option<&Condition> {
@@ -277,14 +290,34 @@ impl Filters {
 
     /// Follows several columns being put in or taken out together. `at` is in
     /// order and numbers them as they are in the file that has them.
-    pub fn columns_moved(&mut self, at: &[usize], inserted: bool) {
-        match inserted {
-            true => at.iter().for_each(|&column| self.column_inserted(column)),
-            // From the right, so that each is still where it was counted.
-            false => at
+    ///
+    /// The conditions that go with their columns are kept for the step that
+    /// brings the columns back. Steps are taken back last first, so the ones
+    /// wanted are always the last ones kept.
+    pub fn columns_moved(&mut self, at: &[usize], inserted: bool, step: Step) {
+        if inserted {
+            at.iter().for_each(|&column| self.column_inserted(column));
+            let kept = match step {
+                Step::Change => None,
+                Step::Undo => self.for_undo.pop(),
+                Step::Redo => self.for_redo.pop(),
+            };
+            for (column, condition) in kept.into_iter().flatten() {
+                self.set(column, condition);
+            }
+        } else {
+            let gone = at
                 .iter()
+                .filter_map(|&column| Some((column, self.on(column)?.clone())))
+                .collect();
+            match step {
+                Step::Change | Step::Redo => self.for_undo.push(gone),
+                Step::Undo => self.for_redo.push(gone),
+            }
+            // From the right, so that each is still where it was counted.
+            at.iter()
                 .rev()
-                .for_each(|&column| self.column_deleted(column)),
+                .for_each(|&column| self.column_deleted(column));
         }
     }
 
@@ -316,6 +349,11 @@ mod tests {
             .filter(|value| condition.matches(value))
             .map(|value| value.to_string())
             .collect()
+    }
+
+    fn held(filters: &Filters) -> Vec<(usize, Condition)> {
+        let owned = |(column, condition): (usize, &Condition)| (column, condition.clone());
+        filters.iter().map(owned).collect()
     }
 
     fn condition(operator: Operator, first: &str, second: &str) -> Condition {
@@ -473,26 +511,88 @@ mod tests {
 
     #[test]
     fn conditions_follow_several_columns_going_and_coming_back() {
+        let on = |column: usize, value: &str| (column, Condition::Is(value.to_string()));
         let mut filters = Filters::default();
         for column in [0, 2, 3, 5] {
             filters.set(column, Condition::Is(column.to_string()));
         }
-        let held = |filters: &Filters| -> Vec<(usize, String)> {
-            let value = |condition: &Condition| condition.values().0.to_string();
-            filters.iter().map(|(at, on)| (at, value(on))).collect()
-        };
 
-        filters.columns_moved(&[1, 3, 4], false);
-        let kept = |columns: [usize; 3]| -> Vec<(usize, String)> {
-            columns
-                .into_iter()
-                .zip(["0", "2", "5"].map(String::from))
-                .collect()
-        };
-        assert_eq!(held(&filters), kept([0, 1, 2]));
+        filters.columns_moved(&[1, 3, 4], false, Step::Change);
+        assert_eq!(held(&filters), [on(0, "0"), on(1, "2"), on(2, "5")]);
 
-        filters.columns_moved(&[1, 3, 4], true);
-        assert_eq!(held(&filters), kept([0, 2, 5]));
+        filters.columns_moved(&[1, 3, 4], true, Step::Undo);
+        assert_eq!(
+            held(&filters),
+            [on(0, "0"), on(2, "2"), on(3, "3"), on(5, "5")]
+        );
+    }
+
+    #[test]
+    fn a_condition_that_went_with_its_column_comes_back_when_that_is_undone() {
+        let mut filters = Filters::default();
+        filters.set(1, Condition::IsEmpty);
+        filters.set(2, Condition::IsNotEmpty);
+        let before: Vec<_> = held(&filters);
+
+        filters.columns_moved(&[1, 2], false, Step::Change);
+        assert!(filters.is_empty());
+        filters.columns_moved(&[1, 2], true, Step::Undo);
+        assert_eq!(held(&filters), before);
+
+        filters.columns_moved(&[1, 2], false, Step::Redo);
+        assert!(filters.is_empty());
+        filters.columns_moved(&[1, 2], true, Step::Undo);
+        assert_eq!(held(&filters), before);
+    }
+
+    #[test]
+    fn a_condition_on_an_inserted_column_survives_the_insert_being_undone_and_redone() {
+        let mut filters = Filters::default();
+        filters.columns_moved(&[1], true, Step::Change);
+        filters.set(1, Condition::IsEmpty);
+
+        filters.columns_moved(&[1], false, Step::Undo);
+        assert!(filters.is_empty());
+        filters.columns_moved(&[1], true, Step::Redo);
+        assert_eq!(held(&filters), [(1, Condition::IsEmpty)]);
+    }
+
+    #[test]
+    fn conditions_go_back_to_their_own_columns_when_changes_are_mixed_with_undoing() {
+        let mut filters = Filters::default();
+        filters.set(0, Condition::IsEmpty);
+        filters.columns_moved(&[0], false, Step::Change);
+
+        // Undone and then abandoned for another change, so it is never redone.
+        filters.columns_moved(&[3], true, Step::Change);
+        filters.set(3, Condition::IsNotEmpty);
+        filters.columns_moved(&[3], false, Step::Undo);
+
+        // A column put in holds no condition, whatever others have lost.
+        filters.columns_moved(&[2], true, Step::Change);
+        assert!(filters.is_empty());
+
+        filters.columns_moved(&[2], false, Step::Undo);
+        filters.columns_moved(&[2], true, Step::Redo);
+        assert!(filters.is_empty());
+        filters.columns_moved(&[2], false, Step::Undo);
+
+        filters.columns_moved(&[0], true, Step::Undo);
+        assert_eq!(held(&filters), [(0, Condition::IsEmpty)]);
+    }
+
+    #[test]
+    fn clearing_every_condition_clears_the_ones_an_undo_would_bring_back() {
+        let mut filters = Filters::default();
+        filters.set(0, Condition::IsEmpty);
+        filters.columns_moved(&[0], false, Step::Change);
+        filters.set(1, Condition::IsNotEmpty);
+        filters.columns_moved(&[1], false, Step::Change);
+        filters.clear();
+
+        filters.columns_moved(&[1], true, Step::Undo);
+        filters.columns_moved(&[0], true, Step::Undo);
+        assert!(filters.is_empty());
     }
 
     #[test]

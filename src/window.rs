@@ -30,7 +30,7 @@ use gtk::gio;
 use gtk::glib;
 
 use comma::document::{Dialect, Document, Extent};
-use comma::filter::Filters;
+use comma::filter::{Filters, Step};
 
 use crate::application::CommaApplication;
 use crate::config::APP_ID;
@@ -549,8 +549,8 @@ impl CommaWindow {
             action("edit", |window| {
                 window.edit_cell();
             }),
-            action("undo", |window| window.step_history(Document::undo)),
-            action("redo", |window| window.step_history(Document::redo)),
+            action("undo", |window| window.step_history(Step::Undo)),
+            action("redo", |window| window.step_history(Step::Redo)),
             toggle("find", |window, searching| {
                 window.imp().search_bar.set_search_mode(searching);
                 if searching {
@@ -802,7 +802,7 @@ impl CommaWindow {
     }
 
     /// Draws as much of the grid again as a change moved, and no more.
-    fn apply(&self, extent: Extent) {
+    fn apply(&self, extent: Extent, step: Step) {
         match extent {
             Extent::Record(row) => {
                 let imp = self.imp();
@@ -817,7 +817,7 @@ impl CommaWindow {
                 // The conditions are held by column number and columns have
                 // just moved, so they follow it before anything reads them
                 // again. Redrawing the grid is what reads them again.
-                self.columns_moved(&at, inserted);
+                self.columns_moved(&at, inserted, step);
                 self.clear_columns();
                 self.reload();
             }
@@ -955,16 +955,20 @@ impl CommaWindow {
         }
     }
 
-    fn step_history(&self, step: fn(&mut Document) -> Option<Extent>) {
+    fn step_history(&self, step: Step) {
         let Some(document) = self.imp().rows.document() else {
             return;
         };
         let was = self.cursor_to_restore();
-        let Some(extent) = step(&mut document.borrow_mut()) else {
+        let moved = match step {
+            Step::Redo => document.borrow_mut().redo(),
+            _ => document.borrow_mut().undo(),
+        };
+        let Some(extent) = moved else {
             return;
         };
 
-        self.apply(extent);
+        self.apply(extent, step);
         self.follow_change(was);
     }
 
@@ -987,7 +991,7 @@ impl CommaWindow {
         {
             self.clear_selection();
             let extent = (on_selection.change)(&mut document.borrow_mut(), &selected);
-            self.apply(extent);
+            self.apply(extent, Step::Change);
             self.follow_change(Some(was));
             return;
         }
@@ -1019,7 +1023,7 @@ impl CommaWindow {
         // and the cursor follows the focus.
         let was = self.imp().current.get();
         let extent = (operation.change)(&mut document.borrow_mut(), index);
-        self.apply(extent);
+        self.apply(extent, Step::Change);
         self.follow_change(was);
     }
 

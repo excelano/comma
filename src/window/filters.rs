@@ -17,7 +17,7 @@ use adw::subclass::prelude::*;
 use gettextrs::{gettext, ngettext};
 use gtk::glib;
 
-use comma::filter::{Condition, Operator};
+use comma::filter::{Condition, Operator, Step};
 
 use super::CommaWindow;
 use super::files::folder_of;
@@ -95,9 +95,12 @@ impl CommaWindow {
 
     /// Follows columns being put in or taken out, so that a condition stays on
     /// the column it was about. A condition whose own column has gone goes with
-    /// it: there is nothing left for it to be about.
-    pub(super) fn columns_moved(&self, at: &[usize], inserted: bool) {
-        self.imp().filters.borrow_mut().columns_moved(at, inserted);
+    /// it, and comes back with it.
+    pub(super) fn columns_moved(&self, at: &[usize], inserted: bool, step: Step) {
+        self.imp()
+            .filters
+            .borrow_mut()
+            .columns_moved(at, inserted, step);
     }
 
     fn set_filter(&self, column: usize, condition: Condition) {
