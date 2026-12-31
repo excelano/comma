@@ -995,13 +995,14 @@ impl CommaWindow {
             (Err(_), None) => return,
         };
 
-        // A menu names something that was there when it opened. Taking away
-        // what is no longer there is nothing at all.
+        // A menu names something that was there when it opened, and the session
+        // bus names whatever it likes. Taking away what is not there is nothing
+        // at all, and neither is putting something past the end of the file.
         let reach = match operation.axis {
             Axis::Row => document.borrow().row_count(),
             Axis::Column => document.borrow().column_count(),
         };
-        if operation.needs_cell && index >= reach {
+        if index > reach || operation.needs_cell && index == reach {
             return;
         }
 
