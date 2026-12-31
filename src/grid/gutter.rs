@@ -38,7 +38,6 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::number::Number;
-use super::visit;
 
 /// Where a row of the table is: which record it shows, how far its top edge is
 /// from the top of the list, and how tall it is. A list view puts the row it is
@@ -308,24 +307,19 @@ impl Gutter {
     /// hand out again, which answer for wherever they were last used. Those are
     /// unmapped, and so is anything else not being drawn, which is the test.
     fn showing(&self, list: &gtk::Widget) -> Vec<Placed> {
-        let mut rows = Vec::new();
-        let mut child = list.first_child();
-        while let Some(row) = child {
-            child = row.next_sibling();
-            if !row.is_mapped() {
-                continue;
-            }
-            let placed = super::position_in(&row).zip(row.compute_bounds(list));
-            if let Some(((position, index), bounds)) = placed {
-                rows.push(Placed {
+        super::children(list)
+            .filter(|row| row.is_mapped())
+            .filter_map(|row| {
+                let (position, index) = super::position_in(&row)?;
+                let bounds = row.compute_bounds(list)?;
+                Some(Placed {
                     position,
                     row: index,
                     y: bounds.y(),
                     height: bounds.height(),
-                });
-            }
-        }
-        rows
+                })
+            })
+            .collect()
     }
 
     /// Where the rows are, in this widget's own coordinates, which is what the
@@ -341,18 +335,9 @@ impl Gutter {
     }
 
     /// The part of the table's view that holds the rows, as against the row of
-    /// column titles above them. Asked for by what it is rather than by where it
-    /// sits, so a view that grows another child keeps working.
+    /// column titles above them.
     fn list(&self) -> Option<gtk::Widget> {
-        let view = self.view()?;
-        let mut child = view.first_child();
-        while let Some(current) = child {
-            if current.css_name().as_str() == "listview" {
-                return Some(current);
-            }
-            child = current.next_sibling();
-        }
-        None
+        super::part(&self.view()?, "listview")
     }
 
     /// The view inside the table.
@@ -362,12 +347,7 @@ impl Gutter {
             return Some(view.clone());
         }
         let table = imp.table.borrow().clone()?;
-        let mut found = None;
-        visit(&table, &mut |view: &gtk::ColumnView| {
-            found = Some(view.clone());
-            glib::ControlFlow::Break
-        });
-        let found = found?;
+        let found = super::find::<gtk::ColumnView>(&table, &|_| true)?;
         let _ = imp.view.set(found.clone());
         Some(found)
     }

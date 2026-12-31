@@ -14,6 +14,8 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 
+use comma::document::Document;
+
 use crate::grid::{self, Row};
 
 use super::{AT_CURSOR, CommaWindow};
@@ -24,11 +26,26 @@ use super::{AT_CURSOR, CommaWindow};
 /// `position` is where the row sits in the view and is what moving up or down
 /// counts in; `row` is where it sits in the file and is what a change to the
 /// document is addressed by. A sort or a search makes them differ.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Cursor {
     pub position: u32,
     pub row: usize,
     pub column: usize,
+}
+
+impl Cursor {
+    /// The nearest cell the document has: rows and columns the cursor outlived
+    /// are no longer there. None when it has no cells at all.
+    ///
+    /// The position is left as it is, since only the view can say where a row
+    /// sits in it, and going to a position that has gone is already declined.
+    pub(super) fn held_by(self, document: &Document) -> Option<Self> {
+        Some(Self {
+            row: self.row.min(document.row_count().checked_sub(1)?),
+            column: self.column.min(document.column_count().checked_sub(1)?),
+            ..self
+        })
+    }
 }
 
 /// How the keyboard moves around the grid, and the keys that ask for it.
@@ -318,19 +335,21 @@ impl CommaWindow {
     }
 
     pub(super) fn return_to_row(&self, cursor: Cursor) {
-        self.when_shown(move |window| {
-            let sorted = &window.imp().sorted;
-            let found = (0..sorted.n_items()).find(|at| {
-                sorted
-                    .item(*at)
-                    .and_downcast::<Row>()
-                    .is_some_and(|row| row.index() == cursor.row)
-            });
-            match found {
-                Some(position) => window.go_to(position, cursor.column),
-                None => window.follow_change(Some(cursor)),
-            }
+        self.when_shown(move |window| match window.position_of(cursor.row) {
+            Some(position) => window.go_to(position, cursor.column),
+            None => window.follow_change(Some(cursor)),
         });
+    }
+
+    /// Where a row of the file sits in the view, if the view has it.
+    fn position_of(&self, row: usize) -> Option<u32> {
+        let sorted = &self.imp().sorted;
+        (0..sorted.n_items()).find(|at| {
+            sorted
+                .item(*at)
+                .and_downcast::<Row>()
+                .is_some_and(|shown| shown.index() == row)
+        })
     }
 
     fn when_shown(&self, then: impl Fn(&Self) + 'static) {
@@ -374,12 +393,7 @@ impl CommaWindow {
     /// Puts the cursor, and the keyboard with it, on one cell of the table.
     pub(super) fn go_to(&self, position: u32, column: usize) {
         let imp = self.imp();
-        let Some(target) = imp
-            .column_view
-            .columns()
-            .item(column as u32)
-            .and_downcast::<gtk::ColumnViewColumn>()
-        else {
+        let Some(target) = grid::column_at(&imp.column_view, column) else {
             return;
         };
 
@@ -466,15 +480,7 @@ impl CommaWindow {
             #[upgrade_or]
             glib::ControlFlow::Break,
             move || {
-                let sorted = window.imp().sorted.clone();
-                let found = (0..sorted.n_items()).find(|at| {
-                    sorted
-                        .item(*at)
-                        .and_downcast::<Row>()
-                        .is_some_and(|row| row.index() == cursor.row)
-                });
-
-                match found {
+                match window.position_of(cursor.row) {
                     // Already where it should be, which is the ordinary case:
                     // most writes do not move the row anybody is sitting on.
                     Some(position) if position == cursor.position => glib::ControlFlow::Break,
@@ -536,16 +542,10 @@ impl CommaWindow {
     }
 
     /// Where the next row or column goes, kept inside the document it refers
-    /// to: rows and columns the current cell outlived are no longer there.
+    /// to.
     pub(super) fn current_cell(&self) -> Option<(usize, usize)> {
         let document = self.imp().rows.document()?;
-        let cursor = self.imp().current.get()?;
-
-        let document = document.borrow();
-        let (rows, columns) = (document.row_count(), document.column_count());
-        if rows == 0 || columns == 0 {
-            return None;
-        }
-        Some((cursor.row.min(rows - 1), cursor.column.min(columns - 1)))
+        let cursor = self.imp().current.get()?.held_by(&document.borrow())?;
+        Some((cursor.row, cursor.column))
     }
 }

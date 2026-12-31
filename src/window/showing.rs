@@ -18,7 +18,7 @@ use gtk::glib;
 
 use comma::search;
 
-use crate::grid::Row;
+use crate::grid::{self, Row};
 
 use super::CommaWindow;
 
@@ -80,11 +80,15 @@ impl CommaWindow {
 
     fn search_for(&self, needle: &str) {
         self.imp().needle.replace(needle.to_string());
+        self.refilter();
+        self.show_state();
+    }
 
+    /// Asks every row again whether it is to be shown.
+    pub(super) fn refilter(&self) {
         if let Some(filter) = self.imp().shown.filter() {
             filter.changed(gtk::FilterChange::Different);
         }
-        self.show_state();
     }
 
     /// Whether a row survives everything asked of it: the conditions on the
@@ -170,8 +174,7 @@ impl CommaWindow {
         document.borrow_mut().reorder_rows(order);
         // The file is in that order now, so the grid has nothing left to do
         // about it.
-        imp.column_view
-            .sort_by_column(None::<&gtk::ColumnViewColumn>, gtk::SortType::Ascending);
+        self.clear_sort();
         self.reload();
     }
 
@@ -197,9 +200,8 @@ impl CommaWindow {
     /// click looks like from the outside: GTK has no signal that says a heading
     /// was pressed, only one that says the sorting is now different.
     pub(super) fn sorting_changed(&self) {
-        let imp = self.imp();
         let now = self.sorted_by();
-        let before = imp.previous_sort.replace(now);
+        let before = self.imp().previous_sort.replace(now);
 
         if let (Some((column, gtk::SortType::Ascending)), Some((same, gtk::SortType::Descending))) =
             (now, before)
@@ -207,8 +209,7 @@ impl CommaWindow {
         {
             // Clearing it changes the sorting again, and the state that is
             // shown is shown on the way back through here.
-            imp.column_view
-                .sort_by_column(None::<&gtk::ColumnViewColumn>, gtk::SortType::Ascending);
+            self.clear_sort();
             return;
         }
 
@@ -226,34 +227,25 @@ impl CommaWindow {
     /// Which data column the grid is sorted by, and which way, when it is
     /// sorted by one at all.
     pub(super) fn sorted_by(&self) -> Option<(usize, gtk::SortType)> {
-        let sorter = self
-            .imp()
-            .column_view
-            .sorter()?
-            .downcast::<gtk::ColumnViewSorter>()
-            .ok()?;
+        let view = &self.imp().column_view;
+        let sorter = view.sorter()?.downcast::<gtk::ColumnViewSorter>().ok()?;
         let sorted = sorter.primary_sort_column()?;
 
-        let columns = self.imp().column_view.columns();
-        let position = (0..columns.n_items()).find(|&index| {
-            columns
-                .item(index)
-                .and_downcast::<gtk::ColumnViewColumn>()
-                .is_some_and(|column| column == sorted)
-        })?;
-
-        Some((position as usize, sorter.primary_sort_order()))
+        let column = (0..view.columns().n_items() as usize)
+            .find(|&index| grid::column_at(view, index).as_ref() == Some(&sorted))?;
+        Some((column, sorter.primary_sort_order()))
     }
 
     pub(super) fn sort_by(&self, column: usize, direction: gtk::SortType) {
-        let columns = self.imp().column_view.columns();
-        if let Some(column) = columns
-            .item(column as u32)
-            .and_downcast::<gtk::ColumnViewColumn>()
-        {
-            self.imp()
-                .column_view
-                .sort_by_column(Some(&column), direction);
+        let view = &self.imp().column_view;
+        if let Some(column) = grid::column_at(view, column) {
+            view.sort_by_column(Some(&column), direction);
         }
+    }
+
+    fn clear_sort(&self) {
+        self.imp()
+            .column_view
+            .sort_by_column(None, gtk::SortType::Ascending);
     }
 }

@@ -13,7 +13,7 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gettextrs::gettext;
@@ -63,7 +63,7 @@ pub fn write(sheet: &Sheet, path: &str, window: &impl IsA<gtk::Window>) -> Resul
             })
             .collect(),
     });
-    let layout = Rc::new(std::cell::RefCell::new(Layout::default()));
+    let layout = Rc::new(RefCell::new(Layout::default()));
 
     let page = gtk::PageSetup::new();
     for set in [
@@ -120,9 +120,7 @@ fn measure(table: &Table, context: &gtk::PrintContext) -> Layout {
         let layout = context.create_pango_layout();
         layout.set_text(value);
         if bold {
-            let mut description = layout.context().font_description().unwrap_or_default();
-            description.set_weight(pango::Weight::Bold);
-            layout.set_font_description(Some(&description));
+            embolden(&layout);
         }
         let (width, height) = layout.pixel_size();
         (width as f64, height as f64)
@@ -159,6 +157,12 @@ fn measure(table: &Table, context: &gtk::PrintContext) -> Layout {
     }
 }
 
+fn embolden(layout: &pango::Layout) {
+    let mut description = layout.context().font_description().unwrap_or_default();
+    description.set_weight(pango::Weight::Bold);
+    layout.set_font_description(Some(&description));
+}
+
 fn draw(table: &Table, layout: &Layout, context: &gtk::PrintContext, page: usize) {
     let cairo = context.cairo_context();
     let first = page * layout.rows_per_page;
@@ -177,9 +181,7 @@ fn draw(table: &Table, layout: &Layout, context: &gtk::PrintContext, page: usize
             cell.set_width((*width * pango::SCALE as f64) as i32);
             cell.set_ellipsize(pango::EllipsizeMode::End);
             if bold {
-                let mut description = cell.context().font_description().unwrap_or_default();
-                description.set_weight(pango::Weight::Bold);
-                cell.set_font_description(Some(&description));
+                embolden(&cell);
             }
 
             cairo.move_to(x, at.get());

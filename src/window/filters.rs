@@ -110,9 +110,7 @@ impl CommaWindow {
 
     /// Runs the conditions over the file again and says what is in force.
     pub(super) fn filters_changed(&self) {
-        if let Some(filter) = self.imp().shown.filter() {
-            filter.changed(gtk::FilterChange::Different);
-        }
+        self.refilter();
         self.show_filters();
         self.show_state();
     }
@@ -126,15 +124,17 @@ impl CommaWindow {
             imp.chips.remove(&child);
         }
 
-        let titles = self.filtered_column_titles();
         let filters = imp.filters.borrow();
-        for (column, condition) in filters.iter() {
-            let title = titles.get(&column).cloned().unwrap_or_default();
-            imp.chips
-                .append(&chip(column, &describe(&title, condition)));
-        }
-
         imp.filter_bar.set_visible(!filters.is_empty());
+        let Some(document) = imp.rows.document().filter(|_| !filters.is_empty()) else {
+            return;
+        };
+
+        let titles = self.column_titles(&document.borrow());
+        for (column, condition) in filters.iter() {
+            let title = titles.get(column).map_or("", String::as_str);
+            imp.chips.append(&chip(column, &describe(title, condition)));
+        }
     }
 
     /// How much of the file the grid is showing, said only when that is less
@@ -172,17 +172,6 @@ impl CommaWindow {
             Ok(column) => Some(column),
             Err(_) => self.current_cell().map(|(_, column)| column),
         }
-    }
-
-    /// The names of the columns a condition is on, which is all a chip needs
-    /// and is a great deal less than every column of a wide file.
-    fn filtered_column_titles(&self) -> std::collections::HashMap<usize, String> {
-        self.imp()
-            .filters
-            .borrow()
-            .iter()
-            .filter_map(|(column, _)| Some((column, self.column_title(column)?)))
-            .collect()
     }
 
     fn column_title(&self, column: usize) -> Option<String> {

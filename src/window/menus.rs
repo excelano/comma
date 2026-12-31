@@ -102,6 +102,13 @@ fn point_at(menu: &gtk::PopoverMenu, x: f64, y: f64) {
     menu.popup();
 }
 
+/// A menu item for an action that has to be told what to act on.
+fn item(label: &str, action: &str, target: impl ToVariant) -> gio::MenuItem {
+    let item = gio::MenuItem::new(Some(label), None);
+    item.set_action_and_target_value(Some(action), Some(&target.to_variant()));
+    item
+}
+
 /// The operations for one axis, each carrying what it is to act on: a row or a
 /// column, or `AT_CURSOR`, which means wherever the cursor is.
 fn section(axis: Axis, at: i32, selected: u32) -> gio::Menu {
@@ -111,12 +118,7 @@ fn section(axis: Axis, at: i32, selected: u32) -> gio::Menu {
             Some(on_selection) if selected > 1 => (on_selection.label)(selected),
             _ => gettext(operation.label),
         };
-        let item = gio::MenuItem::new(Some(&label), None);
-        item.set_action_and_target_value(
-            Some(&format!("win.{}", operation.name)),
-            Some(&at.to_variant()),
-        );
-        menu.append_item(&item);
+        menu.append_item(&item(&label, &format!("win.{}", operation.name), at));
     }
     menu
 }
@@ -159,9 +161,11 @@ pub(super) fn column_menu(column: usize) -> gio::Menu {
 /// long after.
 fn views(at: i32) -> gio::Menu {
     let menu = gio::Menu::new();
-    let item = gio::MenuItem::new(Some(&gettext("_Filter This Column…")), None);
-    item.set_action_and_target_value(Some("win.filter-column"), Some(&at.to_variant()));
-    menu.append_item(&item);
+    menu.append_item(&item(
+        &gettext("_Filter This Column…"),
+        "win.filter-column",
+        at,
+    ));
     menu
 }
 
@@ -272,9 +276,7 @@ fn tools() -> Option<gio::Menu> {
 pub(super) fn reading_menu() -> gio::Menu {
     let delimiters = gio::Menu::new();
     for (id, _) in PRESETS {
-        let item = gio::MenuItem::new(Some(&preset_label(id)), None);
-        item.set_action_and_target_value(Some("win.delimiter"), Some(&id.to_variant()));
-        delimiters.append_item(&item);
+        delimiters.append_item(&item(&preset_label(id), "win.delimiter", id));
     }
 
     let records = gio::Menu::new();
@@ -327,6 +329,13 @@ mod tests {
         for (id, dialect) in PRESETS {
             assert_eq!(preset(id), Some(dialect));
             assert_eq!(preset_id(dialect), Some(id));
+        }
+    }
+
+    #[test]
+    fn every_dialect_comma_guesses_is_one_of_the_presets() {
+        for dialect in Dialect::ALL {
+            assert!(preset_id(dialect).is_some(), "{dialect:?} has no preset");
         }
     }
 

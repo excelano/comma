@@ -334,6 +334,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::SystemTime;
 
+    use super::super::files::write_whole;
     use super::*;
 
     fn stamped(etag: &str, size: u64) -> Stamp {
@@ -438,15 +439,7 @@ mod tests {
 
     /// Writes a file the way Save does, and gives back the etag it came with.
     fn write(file: &Scratch, contents: &str) -> Option<glib::GString> {
-        gio::File::for_path(&file.0)
-            .replace_contents(
-                contents.as_bytes(),
-                None,
-                false,
-                gio::FileCreateFlags::NONE,
-                gio::Cancellable::NONE,
-            )
-            .unwrap()
+        write_whole(&gio::File::for_path(&file.0), contents.as_bytes()).unwrap()
     }
 
     #[test]

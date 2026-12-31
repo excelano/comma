@@ -77,35 +77,24 @@ fn parse_field(text: &str, start: usize, dialect: Dialect) -> (Field, usize, Fie
         }
         value.push_str(&text[run_start..position]);
 
-        match bytes.get(position) {
-            None => {
-                let field = finish(text, start, position, value, dialect);
-                return (field, position, FieldEnd::EndOfText);
-            }
-            Some(&byte) if byte == dialect.delimiter_byte() => {
-                let field = finish(text, start, position, value, dialect);
-                return (field, position + 1, FieldEnd::Delimiter);
-            }
-            Some(b'\n') => {
-                let field = finish(text, start, position, value, dialect);
-                return (field, position + 1, FieldEnd::Lf);
-            }
+        let (next, end) = match bytes.get(position) {
+            None => (position, FieldEnd::EndOfText),
+            Some(&byte) if byte == dialect.delimiter_byte() => (position + 1, FieldEnd::Delimiter),
+            Some(b'\n') => (position + 1, FieldEnd::Lf),
             Some(b'\r') if bytes.get(position + 1) == Some(&b'\n') => {
-                let field = finish(text, start, position, value, dialect);
-                return (field, position + 2, FieldEnd::CrLf);
+                (position + 2, FieldEnd::CrLf)
             }
             Some(b'\r') => {
                 // A carriage return on its own is not a line ending. It is data.
                 value.push('\r');
                 position += 1;
+                continue;
             }
             // The delimiter and the line endings are taken above, so the only
             // boundary left is the record separator.
-            Some(_) => {
-                let field = finish(text, start, position, value, dialect);
-                return (field, position + 1, FieldEnd::RecordSeparator);
-            }
-        }
+            Some(_) => (position + 1, FieldEnd::RecordSeparator),
+        };
+        return (finish(text, start, position, value, dialect), next, end);
     }
 }
 

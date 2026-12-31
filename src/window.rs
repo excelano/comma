@@ -161,20 +161,58 @@ const STRUCTURE: [Operation; 6] = [
     },
 ];
 
-/// What an operation's action carries: which row or column to act on, or
-/// `AT_CURSOR` for wherever the cursor is.
+/// What an action that acts on a row or a column is given when it names none:
+/// wherever the cursor is.
 ///
-/// The headings are why a target exists at all. A menu on a heading is GTK's
-/// own, popped without asking us first, so it cannot move the cursor into the
-/// column it belongs to on the way up — it has to say which column it means.
-/// Everywhere else the cursor has already been moved and there is nothing to
-/// say.
+/// The headings are why such an action takes a target at all. A menu on a heading
+/// is GTK's own, popped without asking us first, so it cannot move the cursor into
+/// the column it belongs to on the way up — it has to say which column it means.
+/// Everywhere else the cursor has already been moved and there is nothing to say.
 ///
 /// A number with a spare value in it rather than the maybe type this wants,
 /// because GTK puts a window's actions on the session bus and D-Bus has no
 /// maybe: an action typed `mu` brings the window down as it is being exported.
-const TARGET: &str = "i";
 const AT_CURSOR: i32 = -1;
+
+type ActionEntry = gio::ActionEntry<CommaWindow>;
+
+/// An action that is given nothing.
+fn action(name: &str, run: impl Fn(&CommaWindow) + 'static) -> ActionEntry {
+    ActionEntry::builder(name)
+        .activate(move |window: &CommaWindow, _, _| run(window))
+        .build()
+}
+
+/// An action that is given something to act on, whose type is the one it is
+/// declared under.
+fn action_on<T: StaticVariantType + FromVariant>(
+    name: &str,
+    run: impl Fn(&CommaWindow, T) + 'static,
+) -> ActionEntry {
+    ActionEntry::builder(name)
+        .parameter_type(Some(&*T::static_variant_type()))
+        .activate(move |window: &CommaWindow, _, target| {
+            if let Some(target) = target.and_then(T::from_variant) {
+                run(window, target);
+            }
+        })
+        .build()
+}
+
+/// An action that is on or off, and starts off.
+fn toggle(name: &str, change: impl Fn(&CommaWindow, bool) + 'static) -> ActionEntry {
+    ActionEntry::builder(name)
+        .state(false.to_variant())
+        .change_state(move |window: &CommaWindow, action, state| {
+            let Some(state) = state else { return };
+            action.set_state(state);
+
+            if let Some(on) = state.get::<bool>() {
+                change(window, on);
+            }
+        })
+        .build()
+}
 
 mod imp {
     use super::*;
@@ -230,14 +268,14 @@ mod imp {
         pub search_entry: TemplateChild<gtk::SearchEntry>,
         #[template_child]
         pub replacement: TemplateChild<gtk::Entry>,
-        /// The bar that says which conditions the columns are being held to,
-        /// and the box the chips saying so are put in.
         /// Where something that has just happened is said, over the grid.
         #[template_child]
         pub toasts: TemplateChild<adw::ToastOverlay>,
         /// Where something the file is doing is said, until it stops.
         #[template_child]
         pub banner: TemplateChild<adw::Banner>,
+        /// The bar that says which conditions the columns are being held to,
+        /// and the box the chips saying so are put in.
         #[template_child]
         pub filter_bar: TemplateChild<gtk::Box>,
         #[template_child]
@@ -473,94 +511,17 @@ impl CommaWindow {
     }
 
     fn setup_actions(&self) {
-        let open = gio::ActionEntry::builder("open")
-            .activate(|window: &Self, _, _| window.choose_file())
-            .build();
-
-        let save = gio::ActionEntry::builder("save")
-            .activate(|window: &Self, _, _| {
+        let mut entries = vec![
+            action("open", Self::choose_file),
+            // The arrow beside Open, as something that can be asked for rather
+            // than only clicked. Same reason as `edit` below: anything driving
+            // Comma from outside the window reaches it by name or not at all.
+            action("recent-files", |window| window.imp().recents.popup()),
+            action("save", |window| {
                 window.save();
-            })
-            .build();
-
-        // The arrow beside Open, as something that can be asked for rather
-        // than only clicked. Same reason as `edit` below: anything driving
-        // Comma from outside the window reaches it by name or not at all.
-        let recent_files = gio::ActionEntry::builder("recent-files")
-            .activate(|window: &Self, _, _| window.imp().recents.popup())
-            .build();
-
-        let save_as = gio::ActionEntry::builder("save-as")
-            .activate(|window: &Self, _, _| window.save_as())
-            .build();
-
-        let undo = gio::ActionEntry::builder("undo")
-            .activate(|window: &Self, _, _| window.step_history(Document::undo))
-            .build();
-
-        let redo = gio::ActionEntry::builder("redo")
-            .activate(|window: &Self, _, _| window.step_history(Document::redo))
-            .build();
-
-        let find = gio::ActionEntry::builder("find")
-            .state(false.to_variant())
-            .change_state(|window: &Self, action, state| {
-                let Some(state) = state else { return };
-                action.set_state(state);
-
-                if let Some(searching) = state.get::<bool>() {
-                    window.imp().search_bar.set_search_mode(searching);
-                    if searching {
-                        window.imp().search_entry.grab_focus();
-                    }
-                }
-            })
-            .build();
-
-        let replace_all = gio::ActionEntry::builder("replace-all")
-            .activate(|window: &Self, _, _| window.replace_all())
-            .build();
-
-        let filter_column = gio::ActionEntry::builder("filter-column")
-            .parameter_type(Some(
-                glib::VariantTy::new(TARGET).expect("a column, or the one the cursor is in"),
-            ))
-            .activate(|window: &Self, _, param| {
-                let at = param.and_then(|at| at.get::<i32>()).unwrap_or(AT_CURSOR);
-                window.filter_column(at);
-            })
-            .build();
-
-        let filter_to_value = gio::ActionEntry::builder("filter-to-value")
-            .activate(|window: &Self, _, _| window.filter_to_value())
-            .build();
-
-        let clear_filter = gio::ActionEntry::builder("clear-filter")
-            .parameter_type(Some(
-                glib::VariantTy::new(TARGET).expect("a column, or the one the cursor is in"),
-            ))
-            .activate(|window: &Self, _, param| {
-                let at = param.and_then(|at| at.get::<i32>()).unwrap_or(AT_CURSOR);
-                window.clear_filter(at);
-            })
-            .build();
-
-        let clear_filters = gio::ActionEntry::builder("clear-filters")
-            .activate(|window: &Self, _, _| window.clear_filters())
-            .build();
-
-        // Opening the cell the cursor is on, as something that can be asked for
-        // rather than only pressed. The keys that do it are the grid's own and
-        // are bound to the table; this is the same act named, which is what
-        // anything driving Comma from outside has to have.
-        let edit = gio::ActionEntry::builder("edit")
-            .activate(|window: &Self, _, _| {
-                window.edit_cell();
-            })
-            .build();
-
-        let reload = gio::ActionEntry::builder("reload")
-            .activate(|window: &Self, _, _| {
+            }),
+            action("save-as", Self::save_as),
+            action("reload", |window| {
                 // The same question Open asks, for the same reason: reading the
                 // file again is how edits that were never saved stop existing.
                 window.confirm_discard(|window| {
@@ -568,224 +529,86 @@ impl CommaWindow {
                         window.show_adrift(None);
                     }
                 })
-            })
-            .build();
-
-        let move_cursor = gio::ActionEntry::builder("move-cursor")
-            .parameter_type(Some(glib::VariantTy::STRING))
-            .activate(|window: &Self, _, param| {
-                if let Some(how) = param.and_then(|p| p.get::<String>()) {
-                    window.move_cursor(&how);
+            }),
+            // Opening the cell the cursor is on, as something that can be asked
+            // for rather than only pressed. The keys that do it are the grid's
+            // own and are bound to the table; this is the same act named, which
+            // is what anything driving Comma from outside has to have.
+            action("edit", |window| {
+                window.edit_cell();
+            }),
+            action("undo", |window| window.step_history(Document::undo)),
+            action("redo", |window| window.step_history(Document::redo)),
+            toggle("find", |window, searching| {
+                window.imp().search_bar.set_search_mode(searching);
+                if searching {
+                    window.imp().search_entry.grab_focus();
                 }
-            })
-            .build();
-
-        let go_to = gio::ActionEntry::builder("go-to")
-            .parameter_type(Some(
-                glib::VariantTy::new("(uu)").expect("a position and a column"),
-            ))
-            .activate(|window: &Self, _, param| {
-                if let Some((position, column)) = param.and_then(|at| at.get::<(u32, u32)>()) {
-                    window.go_to(position, column as usize);
-                }
-            })
-            .build();
-
-        let select_row = gio::ActionEntry::builder("select-row")
-            .parameter_type(Some(glib::VariantTy::UINT32))
-            .activate(|window: &Self, _, param| {
-                if let Some(position) = param.and_then(|at| at.get::<u32>()) {
-                    window.select_row(position);
-                }
-            })
-            .build();
-
-        let select_to = gio::ActionEntry::builder("select-to")
-            .parameter_type(Some(glib::VariantTy::UINT32))
-            .activate(|window: &Self, _, param| {
-                if let Some(position) = param.and_then(|at| at.get::<u32>()) {
-                    window.select_to(position, 0);
-                }
-            })
-            .build();
-
-        let toggle_row = gio::ActionEntry::builder("toggle-row")
-            .parameter_type(Some(glib::VariantTy::UINT32))
-            .activate(|window: &Self, _, param| {
-                if let Some(position) = param.and_then(|at| at.get::<u32>()) {
-                    window.toggle_row(position);
-                }
-            })
-            .build();
-
-        let select_all = gio::ActionEntry::builder("select-all")
-            .activate(|window: &Self, _, _| {
+            }),
+            action("replace-all", Self::replace_all),
+            action_on("filter-column", Self::filter_column),
+            action("filter-to-value", Self::filter_to_value),
+            action_on("clear-filter", Self::clear_filter),
+            action("clear-filters", Self::clear_filters),
+            action_on("move-cursor", |window, how: String| {
+                window.move_cursor(&how)
+            }),
+            action_on("go-to", |window, (position, column): (u32, u32)| {
+                window.go_to(position, column as usize);
+            }),
+            action_on("select-row", Self::select_row),
+            action_on("select-to", |window, position| {
+                window.select_to(position, 0)
+            }),
+            action_on("toggle-row", Self::toggle_row),
+            action("select-all", |window| {
                 window.select_all();
-            })
-            .build();
-
-        let clear_selection = gio::ActionEntry::builder("clear-selection")
-            .activate(|window: &Self, _, _| {
+            }),
+            action("clear-selection", |window| {
                 window.clear_selection();
-            })
-            .build();
+            }),
+            action_on("cell-menu", |window, (x, y)| window.show_cell_menu(x, y)),
+            action_on("row-menu", |window, (x, y)| window.show_row_menu(x, y)),
+            action("open-containing-folder", Self::open_containing_folder),
+            action("open-terminal", Self::open_terminal),
+            action("shortcuts", shortcuts::present),
+            action("commit-order", Self::commit_order),
+            ActionEntry::builder("delimiter")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .state(PRESETS[0].0.to_variant())
+                .change_state(|window: &Self, action, state| {
+                    let Some(state) = state else { return };
+                    action.set_state(state);
 
-        let cell_menu = gio::ActionEntry::builder("cell-menu")
-            .parameter_type(Some(
-                glib::VariantTy::new("(dd)").expect("a pair of numbers"),
-            ))
-            .activate(|window: &Self, _, param| {
-                if let Some((x, y)) = param.and_then(|at| at.get::<(f64, f64)>()) {
-                    window.show_cell_menu(x, y);
-                }
-            })
-            .build();
-
-        let row_menu = gio::ActionEntry::builder("row-menu")
-            .parameter_type(Some(
-                glib::VariantTy::new("(dd)").expect("a pair of numbers"),
-            ))
-            .activate(|window: &Self, _, param| {
-                if let Some((x, y)) = param.and_then(|at| at.get::<(f64, f64)>()) {
-                    window.show_row_menu(x, y);
-                }
-            })
-            .build();
-
-        let open_containing_folder = gio::ActionEntry::builder("open-containing-folder")
-            .activate(|window: &Self, _, _| window.open_containing_folder())
-            .build();
-
-        let open_terminal = gio::ActionEntry::builder("open-terminal")
-            .activate(|window: &Self, _, _| window.open_terminal())
-            .build();
-
-        let keyboard = gio::ActionEntry::builder("shortcuts")
-            .activate(|window: &Self, _, _| shortcuts::present(window))
-            .build();
-
-        let commit_order = gio::ActionEntry::builder("commit-order")
-            .activate(|window: &Self, _, _| window.commit_order())
-            .build();
-
-        let delimiter = gio::ActionEntry::builder("delimiter")
-            .parameter_type(Some(glib::VariantTy::STRING))
-            .state(PRESETS[0].0.to_variant())
-            .change_state(|window: &Self, action, state| {
-                let Some(state) = state else { return };
-                action.set_state(state);
-
-                if let Some(dialect) = state.str().and_then(preset) {
-                    window.read_again_as(dialect);
-                }
-            })
-            .build();
-
-        let header = gio::ActionEntry::builder("header")
-            .state(false.to_variant())
-            .change_state(|window: &Self, action, state| {
-                let Some(state) = state else { return };
-                action.set_state(state);
-
-                if let Some(header) = state.get::<bool>() {
-                    // Only the user reaches this. Setting the state directly,
-                    // which is how a guess is shown, does not come through
-                    // here, so arriving means the question has been answered.
-                    window.imp().header_is_a_guess.set(false);
-                    window.imp().rows.set_header(header);
-                    window.rebuild_columns();
-                }
-            })
-            .build();
-
-        let mut entries = vec![
-            open,
-            recent_files,
-            save,
-            save_as,
-            reload,
-            edit,
-            undo,
-            redo,
-            find,
-            replace_all,
-            filter_column,
-            filter_to_value,
-            clear_filter,
-            clear_filters,
-            move_cursor,
-            go_to,
-            select_row,
-            select_to,
-            toggle_row,
-            select_all,
-            clear_selection,
-            cell_menu,
-            row_menu,
-            open_containing_folder,
-            open_terminal,
-            keyboard,
-            commit_order,
-            delimiter,
-            header,
+                    if let Some(dialect) = state.str().and_then(preset) {
+                        window.read_again_as(dialect);
+                    }
+                })
+                .build(),
+            toggle("header", |window, header| {
+                // Only the user reaches this. Setting the state directly, which
+                // is how a guess is shown, does not come through here, so
+                // arriving means the question has been answered.
+                window.imp().header_is_a_guess.set(false);
+                window.imp().rows.set_header(header);
+                window.rebuild_columns();
+            }),
         ];
-        for format in Format::ALL {
-            entries.push(
-                gio::ActionEntry::builder(format.action())
-                    .activate(move |window: &Self, _, _| window.export(format))
-                    .build(),
-            );
-        }
-        for tool in Tool::ALL {
-            entries.push(
-                gio::ActionEntry::builder(tool.action())
-                    .activate(move |window: &Self, _, _| window.open_with(tool))
-                    .build(),
-            );
-        }
-        for operation in STRUCTURE {
-            entries.push(
-                gio::ActionEntry::builder(operation.name)
-                    .parameter_type(Some(
-                        glib::VariantTy::new(TARGET).expect("a row or a column, or neither"),
-                    ))
-                    .activate(move |window: &Self, _, param| {
-                        let at = param.and_then(|at| at.get::<i32>()).unwrap_or(AT_CURSOR);
-                        window.change_shape(&operation, at);
-                    })
-                    .build(),
-            );
-        }
+        entries.extend(
+            Format::ALL.map(|format| action(format.action(), move |window| window.export(format))),
+        );
+        entries.extend(
+            Tool::ALL.map(|tool| action(tool.action(), move |window| window.open_with(tool))),
+        );
+        entries.extend(STRUCTURE.map(|operation| {
+            action_on(operation.name, move |window, at| {
+                window.change_shape(&operation, at);
+            })
+        }));
         self.add_action_entries(entries);
 
-        // Everything but Open needs a document to work on.
-        for operation in STRUCTURE {
-            self.set_action_enabled(operation.name, false);
-        }
-        for name in [
-            "save",
-            "save-as",
-            "reload",
-            "undo",
-            "redo",
-            "commit-order",
-            "replace-all",
-            "filter-column",
-            "filter-to-value",
-            "clear-filter",
-            "edit",
-            "clear-filters",
-            "open-containing-folder",
-            "open-terminal",
-        ] {
-            self.set_action_enabled(name, false);
-        }
-        for format in Format::ALL {
-            self.set_action_enabled(format.action(), false);
-        }
-        for tool in Tool::ALL {
-            self.set_action_enabled(tool.action(), false);
-        }
+        // Nearly everything needs a document to work on, and there is none yet.
+        self.show_actions();
     }
 
     fn set_action_state(&self, name: &str, state: &glib::Variant) {
@@ -847,25 +670,20 @@ impl CommaWindow {
         // A file starts at its beginning. The cursor is where an operation
         // lands, so leaving it undecided until the keyboard arrives would mean
         // a menu full of things greyed out on a file that is plainly there.
-        imp.current.set(
-            match document.row_count() > 0 && document.column_count() > 0 {
-                true => Some(Cursor {
-                    position: 0,
-                    row: 0,
-                    column: 0,
-                }),
-                false => None,
-            },
-        );
+        imp.current.set(Cursor::default().held_by(&document));
 
-        imp.rows.set_document(document);
+        self.put_up(document);
+
+        imp.dialect_button.set_visible(true);
+        imp.stack.set_visible_child_name("grid");
+    }
+
+    fn put_up(&self, document: Document) {
+        self.imp().rows.set_document(document);
         self.rebuild_columns();
         self.show_filters();
         self.show_dialect();
         self.show_state();
-
-        imp.dialect_button.set_visible(true);
-        imp.stack.set_visible_child_name("grid");
     }
 
     /// Puts the same file, read again, in front of the user — keeping what
@@ -890,20 +708,34 @@ impl CommaWindow {
                 "Reloaded. Some filters were on columns the file no longer has.",
             ));
         }
-        self.hold_cursor(&document);
 
-        // Where along the file the user is looking. The columns are built again
-        // below, and a view rebuilt while the keyboard is inside it scrolls to
-        // wherever the keyboard is — which on a wide file means somebody else's
-        // write moving what you were reading.
-        let across = imp.table.hadjustment().value();
+        // The row is what is held. Where that row now sits in the view is looked
+        // up afterwards by `find_cursor_again`, once there is a view to look it
+        // up in.
+        let held = imp
+            .current
+            .get()
+            .and_then(|cursor| cursor.held_by(&document));
+        imp.current.set(held);
 
-        imp.rows.set_document(document);
-        self.rebuild_columns();
-        self.show_filters();
-        self.show_dialect();
-        self.show_state();
-        self.find_cursor_again();
+        self.staying_put(|| {
+            self.put_up(document);
+            self.find_cursor_again();
+        });
+
+        dropped
+    }
+
+    /// Rebuilds the columns by way of `rebuild` and leaves the table scrolled
+    /// across to where it was.
+    ///
+    /// Rebuilding throws every column away and puts new ones up in its place,
+    /// which drops the table to its left edge for the moment there are none, and
+    /// a view rebuilt while the keyboard is inside it scrolls to wherever the
+    /// keyboard is. On a wide file either one moves what the user was reading.
+    fn staying_put(&self, rebuild: impl FnOnce()) {
+        let across = self.imp().table.hadjustment().value();
+        rebuild();
 
         // Once the columns have been measured. Before that the view is as wide
         // as it is going to be told to be, and putting the number back means
@@ -913,34 +745,6 @@ impl CommaWindow {
             self,
             move || window.imp().table.hadjustment().set_value(across)
         ));
-
-        dropped
-    }
-
-    /// Keeps the cursor on the record it was on across a file being read
-    /// again, as far as the file still goes. A shorter file takes the last row
-    /// with it.
-    ///
-    /// The row is what is held; where that row now sits in the view is looked
-    /// up afterwards by `find_cursor_again`, once there is a view to look it up
-    /// in. A row of the file rather than a record of it — see there for why
-    /// that is as far as this goes.
-    fn hold_cursor(&self, document: &Document) {
-        let imp = self.imp();
-        let (rows, columns) = (document.row_count(), document.column_count());
-        let Some(cursor) = imp.current.get().filter(|_| rows > 0 && columns > 0) else {
-            imp.current.set(None);
-            return;
-        };
-
-        // The position is where the row sits in the view, and the view is
-        // rebuilt after this rather than before it. Going to a position that
-        // has gone is already declined, so it is left as it is.
-        imp.current.set(Some(Cursor {
-            row: cursor.row.min(rows - 1),
-            column: cursor.column.min(columns - 1),
-            ..cursor
-        }));
     }
 
     /// Puts the horizontal scrollbar under both halves of the grid.
@@ -1024,21 +828,8 @@ impl CommaWindow {
     /// Draws the whole grid again from the document, for changes that moved
     /// columns or that moved rows too far to describe.
     fn reload(&self) {
-        let imp = self.imp();
-        imp.rows.reload();
-
-        // Rebuilding throws every column away and puts new ones up in its
-        // place, which drops the table to its left edge for the moment there
-        // are none. Left there, deleting a column while scrolled well across
-        // a wide file makes it look like every column has gone, rather than
-        // just the one asked for.
-        let across = imp.table.hadjustment().value();
-        self.rebuild_columns();
-        glib::idle_add_local_once(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move || window.imp().table.hadjustment().set_value(across)
-        ));
+        self.imp().rows.reload();
+        self.staying_put(|| self.rebuild_columns());
 
         // A chip names its column, and a reload is the one moment that name can
         // have changed underneath it.
@@ -1046,9 +837,7 @@ impl CommaWindow {
         self.show_state();
     }
 
-    /// Names the columns: the header record if there is one, otherwise the
-    /// spreadsheet letters. A header cell that is blank names nothing, so its
-    /// column keeps its letter.
+    /// Puts up one column for each title, sorted as they were.
     fn rebuild_columns(&self) {
         let imp = self.imp();
         let Some(document) = imp.rows.document() else {
@@ -1081,12 +870,8 @@ impl CommaWindow {
 
         // Each heading offers what can be done to its own column. Left button
         // sorts, as it did; the other one asks.
-        let columns = imp.column_view.columns();
         for index in 0..titles.len() {
-            if let Some(column) = columns
-                .item(index as u32)
-                .and_downcast::<gtk::ColumnViewColumn>()
-            {
+            if let Some(column) = grid::column_at(&imp.column_view, index) {
                 column.set_header_menu(Some(&column_menu(index)));
             }
         }
@@ -1207,47 +992,44 @@ impl CommaWindow {
     }
 
     /// What the window says about the document rather than shows of it: whether
-    /// it has unsaved changes, and which of Save, Undo and Redo have anything
-    /// to do.
+    /// it has unsaved changes, and which actions have anything to do.
     fn show_state(&self) {
-        let (modified, undo, redo) = match self.imp().rows.document() {
-            Some(document) => {
-                let document = document.borrow();
-                (
-                    document.is_modified(),
-                    document.can_undo(),
-                    document.can_redo(),
-                )
-            }
-            None => (false, false, false),
-        };
+        self.show_title();
+        self.show_actions();
+    }
 
-        self.show_title(modified);
-        self.set_action_enabled("save", modified);
-        let open = self.imp().rows.document().is_some();
+    fn show_actions(&self) {
+        let imp = self.imp();
+        let document = imp.rows.document();
+        let open = document.is_some();
+        let (undo, redo) = document.map_or((false, false), |document| {
+            let document = document.borrow();
+            (document.can_undo(), document.can_redo())
+        });
+
+        self.set_action_enabled("save", self.is_modified());
         self.set_action_enabled("save-as", open);
         // Reading it again needs a file to read, which a document typed into a
         // window that never opened one does not have.
-        self.set_action_enabled("reload", self.imp().file.borrow().is_some());
+        self.set_action_enabled("reload", imp.file.borrow().is_some());
         for format in Format::ALL {
             self.set_action_enabled(format.action(), open);
         }
         self.set_action_enabled("undo", undo);
         self.set_action_enabled("redo", redo);
-        let searching = !self.imp().needle.borrow().is_empty();
-        self.set_action_enabled("replace-all", searching);
+        self.set_action_enabled("replace-all", !imp.needle.borrow().is_empty());
         // An order cannot be written down from a view that is not showing every
         // row it would put in order, and either a search or a filter can be why
         // it is not.
-        let hiding = self.hiding_rows();
-        self.set_action_enabled("commit-order", self.sorted_by().is_some() && !hiding);
+        self.set_action_enabled(
+            "commit-order",
+            self.sorted_by().is_some() && !self.hiding_rows(),
+        );
+        self.set_action_enabled("filter-column", open);
+        self.set_action_enabled("clear-filter", open);
+        self.set_action_enabled("clear-filters", !imp.filters.borrow().is_empty());
 
-        for name in ["filter-column", "clear-filter"] {
-            self.set_action_enabled(name, open);
-        }
         self.show_the_way_out();
-        self.set_action_enabled("clear-filters", !self.imp().filters.borrow().is_empty());
-
         self.show_reach();
     }
 
@@ -1297,9 +1079,9 @@ impl CommaWindow {
     /// The bullet in front of the name is what Apostrophe does, and what Comma
     /// does for the same reason: it is the one part of the window that is
     /// always on screen.
-    fn show_title(&self, modified: bool) {
+    fn show_title(&self) {
         let name = self.document_name();
-        let title = if modified {
+        let title = if self.is_modified() {
             format!("• {name}")
         } else {
             name

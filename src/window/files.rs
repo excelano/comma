@@ -112,15 +112,25 @@ impl CommaWindow {
         // A strong reference, deliberately: the window is what the answer is
         // for, and the dialog resolves once.
         let window = self.clone();
-        dialog.open(
-            Some(self),
-            gio::Cancellable::NONE,
-            move |result| match result {
-                Ok(file) => window.open_file(&file),
-                Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
-                Err(error) => window.report(Task::Open, &error.to_string()),
-            },
-        );
+        dialog.open(Some(self), gio::Cancellable::NONE, move |answer| {
+            if let Some(file) = window.chosen(Task::Open, answer) {
+                window.open_file(&file);
+            }
+        });
+    }
+
+    /// The file a dialog came back with. None when there is nothing more to do:
+    /// the user closed it, or it failed and they have been told.
+    fn chosen(&self, task: Task, answer: Result<gio::File, glib::Error>) -> Option<gio::File> {
+        match answer {
+            Ok(file) => Some(file),
+            Err(error) => {
+                if !error.matches(gtk::DialogError::Dismissed) {
+                    self.report(task, &error.to_string());
+                }
+                None
+            }
+        }
     }
 
     pub fn open_file(&self, file: &gio::File) {
@@ -200,13 +210,7 @@ impl CommaWindow {
         };
 
         let bytes = document.borrow().to_bytes();
-        let etag = match file.replace_contents(
-            &bytes,
-            None,
-            false,
-            gio::FileCreateFlags::NONE,
-            gio::Cancellable::NONE,
-        ) {
+        let etag = match write_whole(file, &bytes) {
             Ok(etag) => etag,
             Err(error) => {
                 self.report(Task::Save, &error.to_string());
@@ -279,17 +283,11 @@ impl CommaWindow {
         }
 
         let window = self.clone();
-        dialog.save(
-            Some(self),
-            gio::Cancellable::NONE,
-            move |result| match result {
-                Ok(file) => {
-                    window.save_to(&file);
-                }
-                Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
-                Err(error) => window.report(Task::Save, &error.to_string()),
-            },
-        );
+        dialog.save(Some(self), gio::Cancellable::NONE, move |answer| {
+            if let Some(file) = window.chosen(Task::Save, answer) {
+                window.save_to(&file);
+            }
+        });
     }
 
     pub(super) fn is_modified(&self) -> bool {
@@ -299,21 +297,37 @@ impl CommaWindow {
             .is_some_and(|document| document.borrow().is_modified())
     }
 
-    /// Asks before anything unsaved is thrown away, then does `next`. With
-    /// nothing to lose there is nothing to ask, and `next` happens straight
-    /// away.
+    /// Asks before anything unsaved is thrown away, then does `next`.
     pub(super) fn confirm_discard(&self, next: impl Fn(&Self) + 'static) {
+        self.offer_to_save(
+            &gettext("Save Changes?"),
+            &gettext("“{}” has unsaved changes. Changes that are not saved will be lost.")
+                .replace("{}", &self.document_name()),
+            (&gettext("_Discard"), adw::ResponseAppearance::Destructive),
+            next,
+        );
+    }
+
+    /// Asks whether to save before doing `next`, which goes ahead saved or by
+    /// way of the button that does `without`. With nothing unsaved there is
+    /// nothing to ask, and it happens straight away.
+    pub(super) fn offer_to_save(
+        &self,
+        heading: &str,
+        message: &str,
+        without: (&str, adw::ResponseAppearance),
+        next: impl Fn(&Self) + 'static,
+    ) {
         if !self.is_modified() {
             return next(self);
         }
 
-        let message = gettext("“{}” has unsaved changes. Changes that are not saved will be lost.")
-            .replace("{}", &self.document_name());
-        let dialog = adw::AlertDialog::new(Some(&gettext("Save Changes?")), Some(&message));
+        let (label, appearance) = without;
+        let dialog = adw::AlertDialog::new(Some(heading), Some(message));
         dialog.add_response("cancel", &gettext("_Cancel"));
-        dialog.add_response("discard", &gettext("_Discard"));
+        dialog.add_response("without", label);
         dialog.add_response("save", &gettext("_Save"));
-        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+        dialog.set_response_appearance("without", appearance);
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
@@ -321,7 +335,7 @@ impl CommaWindow {
         let window = self.clone();
         dialog.choose(Some(self), gio::Cancellable::NONE, move |response| {
             match response.as_str() {
-                "discard" => next(&window),
+                "without" => next(&window),
                 // Nothing goes ahead on the strength of a save that did not
                 // happen.
                 "save" if window.save() => next(&window),
@@ -354,15 +368,11 @@ impl CommaWindow {
         }
 
         let window = self.clone();
-        dialog.save(
-            Some(self),
-            gio::Cancellable::NONE,
-            move |result| match result {
-                Ok(file) => window.export_to(&file, format),
-                Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
-                Err(error) => window.report(Task::Export, &error.to_string()),
-            },
-        );
+        dialog.save(Some(self), gio::Cancellable::NONE, move |answer| {
+            if let Some(file) = window.chosen(Task::Export, answer) {
+                window.export_to(&file, format);
+            }
+        });
     }
 
     fn export_to(&self, file: &gio::File, format: Format) {
@@ -381,6 +391,11 @@ impl CommaWindow {
             name: &self.document_name(),
         };
 
+        let put = |bytes: &[u8]| {
+            write_whole(file, bytes)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        };
         let written = match format {
             // A print operation writes to a path of its own accord, so this is
             // the one export that cannot be sent somewhere GIO can reach but the
@@ -392,25 +407,13 @@ impl CommaWindow {
                     "A PDF can only be written to a folder on this computer.",
                 )),
             },
-            Format::Html => self.put(file, export::html(&sheet).as_bytes()),
-            Format::Ods => self.put(file, &export::ods(&sheet)),
+            Format::Html => put(export::html(&sheet).as_bytes()),
+            Format::Ods => put(&export::ods(&sheet)),
         };
 
         if let Err(error) = written {
             self.report(Task::Export, &error);
         }
-    }
-
-    fn put(&self, file: &gio::File, bytes: &[u8]) -> Result<(), String> {
-        file.replace_contents(
-            bytes,
-            None,
-            false,
-            gio::FileCreateFlags::NONE,
-            gio::Cancellable::NONE,
-        )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
     }
 
     fn show_folder(&self, file: &gio::File) {
@@ -423,6 +426,20 @@ impl CommaWindow {
             None => gettext("Untitled"),
         }
     }
+}
+
+/// Replaces everything a file holds, and says what etag it has now.
+pub(super) fn write_whole(
+    file: &gio::File,
+    bytes: &[u8],
+) -> Result<Option<glib::GString>, glib::Error> {
+    file.replace_contents(
+        bytes,
+        None,
+        false,
+        gio::FileCreateFlags::NONE,
+        gio::Cancellable::NONE,
+    )
 }
 
 /// A name to offer for an export: the file's own, wearing the new extension.

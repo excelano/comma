@@ -120,55 +120,42 @@ pub fn cell_within(widget: &gtk::Widget) -> Option<Cell> {
     find::<Cell>(widget, &|_| true)
 }
 
-/// A point inside one of the grid's widgets, in the table's own coordinates,
-/// which is where a menu that hangs off the table has to be told to point.
-fn point_in_view(widget: &gtk::Widget, x: f64, y: f64) -> Option<(f64, f64)> {
-    point_in(widget, gtk::ColumnView::static_type(), x, y)
-}
-
-/// The same, against whichever widget the press can be measured from. A cell is
-/// inside the table and says so directly; a row number is not inside anything
-/// the menu hangs off, so it says where it is in the gutter and the window turns
-/// that into the table's coordinates.
+/// A point inside one of the grid's widgets, in the coordinates of whichever
+/// widget around it is of `kind`. A cell measures against the table, which is
+/// what its menu hangs off. A row number is not inside the table, so it measures
+/// against the gutter and the window turns that into the table's coordinates.
 fn point_in(widget: &gtk::Widget, kind: glib::Type, x: f64, y: f64) -> Option<(f64, f64)> {
     let against = widget.ancestor(kind)?;
     let at = widget.compute_point(&against, &gtk::graphene::Point::new(x as f32, y as f32))?;
     Some((at.x() as f64, at.y() as f64))
 }
 
-/// The first widget of a kind inside another that answers to `wanted`.
-fn find<T: IsA<gtk::Widget>>(widget: &gtk::Widget, wanted: &dyn Fn(&T) -> bool) -> Option<T> {
-    let mut found = None;
-    visit(widget, &mut |candidate: &T| {
-        if !wanted(candidate) {
-            return glib::ControlFlow::Continue;
-        }
-        found = Some(candidate.clone());
-        glib::ControlFlow::Break
-    });
-    found
+fn children(widget: &impl IsA<gtk::Widget>) -> impl Iterator<Item = gtk::Widget> {
+    std::iter::successors(widget.first_child(), |child| child.next_sibling())
 }
 
-/// Hands `act` every widget of a kind inside another, until it says to stop.
+/// The part of the view GTK calls `name` in its stylesheets. Asked for by what it
+/// is rather than by where it sits, so a view that grows another child keeps
+/// working.
+fn part(view: &gtk::ColumnView, name: &str) -> Option<gtk::Widget> {
+    children(view).find(|child| child.css_name() == name)
+}
+
+/// The first widget of a kind inside another that answers to `wanted`.
 ///
 /// Only the widgets on screen are here to be walked: the rest of the file has
 /// none yet, and the ones it had have been handed to another row by now.
-pub(crate) fn visit<T: IsA<gtk::Widget>>(
-    widget: &gtk::Widget,
-    act: &mut dyn FnMut(&T) -> glib::ControlFlow,
-) -> glib::ControlFlow {
+fn find<T: IsA<gtk::Widget>>(widget: &gtk::Widget, wanted: &dyn Fn(&T) -> bool) -> Option<T> {
     if let Some(found) = widget.downcast_ref::<T>() {
-        return act(found);
+        return wanted(found).then(|| found.clone());
     }
+    children(widget).find_map(|child| find(&child, wanted))
+}
 
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        child = current.next_sibling();
-        if visit(&current, act) == glib::ControlFlow::Break {
-            return glib::ControlFlow::Break;
-        }
-    }
-    glib::ControlFlow::Continue
+/// The view's column at an index, which is the file's column at that index: the
+/// view has none of its own.
+pub fn column_at(view: &gtk::ColumnView, index: usize) -> Option<gtk::ColumnViewColumn> {
+    view.columns().item(index as u32).and_downcast()
 }
 
 /// How tall something showing this many lines of text has to be: one line's
@@ -180,16 +167,9 @@ pub(crate) fn visit<T: IsA<gtk::Widget>>(
 /// editor to scroll in, which is a shift every time the caret crosses between
 /// lines.
 ///
-/// A cell asks this for its own value and a row number asks it for the tallest
-/// value in the row, so a row and the number naming it come out the same height
-/// by construction rather than by luck. They are in two views now, and nothing
-/// else lines them up.
-///
 /// One line is measured once and the answer kept, because laying text out is the
 /// most expensive thing a cell does on its way to being drawn, and a wide file
-/// asks for thousands of cells before it shows anything. The same height serves
-/// both views because both labels are set in the font the grid inherits, and
-/// neither view's styling touches it.
+/// asks for thousands of cells before it shows anything.
 pub(crate) fn height_for_lines(widget: &impl IsA<gtk::Widget>, lines: usize) -> i32 {
     LINE_HEIGHT.with(|known| {
         let mut height = known.get();
@@ -220,17 +200,12 @@ pub(crate) fn forget_line_height() {
 /// A row GTK is holding but not showing answers for wherever it was last used,
 /// so only rows that are mapped are worth asking.
 pub(crate) fn position_in(row: &gtk::Widget) -> Option<(u32, usize)> {
-    let mut found = None;
-    visit(row, &mut |cell: &cell::Cell| {
-        found = cell.position().zip(cell.row());
-        glib::ControlFlow::Break
-    });
-    found
+    let cell = cell_within(row)?;
+    cell.position().zip(cell.row())
 }
 
 fn remove_all_columns(column_view: &gtk::ColumnView) {
-    let columns = column_view.columns();
-    while let Some(column) = columns.item(0).and_downcast::<gtk::ColumnViewColumn>() {
+    while let Some(column) = column_at(column_view, 0) {
         column_view.remove_column(&column);
     }
 }

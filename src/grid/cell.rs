@@ -339,9 +339,9 @@ impl Cell {
 
     /// Takes the editor back out and puts the label in, without saying anything
     /// happened. What the two ways of ending an edit have in common.
-    fn close_editor(&self) -> bool {
+    fn close_editor(&self) {
         if !self.editing() {
-            return false;
+            return;
         }
 
         // Taken out of the cell before it is unparented, because unparenting a
@@ -368,7 +368,18 @@ impl Cell {
             editor.scroller.unparent();
         }
         self.imp().label.set_parent(self);
-        true
+    }
+
+    /// Puts the keyboard on the table's cell, which is what holds this one.
+    fn focus_item(&self) {
+        if let Some(item) = self.parent() {
+            item.grab_focus();
+        }
+    }
+
+    fn clear_selection(&self) {
+        self.activate_action("win.clear-selection", None)
+            .unwrap_or_default();
     }
 
     /// How tall this cell is for a value: one line's height for each line of it,
@@ -376,8 +387,7 @@ impl Cell {
     ///
     /// Both the label and the editor are given this same answer, so the two are
     /// the same height by construction rather than by luck, and a cell does not
-    /// change size at the moment it opens. The number beside the row asks the
-    /// same question of the row's tallest value.
+    /// change size at the moment it opens.
     pub(super) fn height_for(&self, value: &str) -> i32 {
         super::height_for_lines(&self.imp().label, value.split('\n').count())
     }
@@ -430,8 +440,8 @@ impl Cell {
         self.imp().label.set_text(&value);
         self.close_editor();
 
-        if held_focus && let Some(item) = self.parent() {
-            item.grab_focus();
+        if held_focus {
+            self.focus_item();
         }
 
         // Cloned out rather than reported from inside the borrow: what this says
@@ -505,11 +515,8 @@ pub(super) fn setup(
             if cell.editing() {
                 return;
             }
-            if let Some(item) = cell.parent() {
-                item.grab_focus();
-            }
-            cell.activate_action("win.clear-selection", None)
-                .unwrap_or_default();
+            cell.focus_item();
+            cell.clear_selection();
             if presses == 2 {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
                 cell.begin();
@@ -527,9 +534,7 @@ pub(super) fn setup(
         cell,
         move |gesture, _, x, y| {
             gesture.set_state(gtk::EventSequenceState::Claimed);
-            if let Some(item) = cell.parent() {
-                item.grab_focus();
-            }
+            cell.focus_item();
             let selected = cell
                 .imp()
                 .item
@@ -537,10 +542,10 @@ pub(super) fn setup(
                 .upgrade()
                 .is_some_and(|item| item.is_selected());
             if !selected {
-                cell.activate_action("win.clear-selection", None)
-                    .unwrap_or_default();
+                cell.clear_selection();
             }
-            if let Some((x, y)) = super::point_in_view(cell.upcast_ref(), x, y) {
+            let at = super::point_in(cell.upcast_ref(), gtk::ColumnView::static_type(), x, y);
+            if let Some((x, y)) = at {
                 cell.activate_action("win.cell-menu", Some(&(x, y).to_variant()))
                     .unwrap_or_default();
             }

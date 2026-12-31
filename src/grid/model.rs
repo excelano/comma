@@ -89,19 +89,14 @@ impl RowModel {
         self.imp()
             .document
             .replace(Some(Rc::new(RefCell::new(document))));
-        self.resync();
+        self.reload();
     }
 
     /// Says that the document has changed in ways the view cannot be told about
     /// row by row, because rows or columns came or went.
+    /// The view is told that every row it knows about is gone and these are the
+    /// rows there are now.
     pub fn reload(&self) {
-        self.resync();
-    }
-
-    /// Tells the view that every row it knows about is gone and these are the
-    /// rows there are now. Redrawing all of it is the honest answer when what
-    /// moved is which rows there are.
-    fn resync(&self) {
         let removed = self.imp().reported.replace(self.n_items());
         self.items_changed(0, removed, self.n_items());
     }
@@ -148,6 +143,6 @@ impl RowModel {
         }
 
         self.imp().header.set(header);
-        self.resync();
+        self.reload();
     }
 }

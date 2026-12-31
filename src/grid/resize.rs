@@ -24,6 +24,8 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 
+use super::{column_at, part};
+
 /// How far to either side of the line the pointer is still on it. GTK listens
 /// across eight pixels of the lines it owns, so this is four of them, and the
 /// last column is caught the same way as the rest rather than more fussily.
@@ -142,7 +144,7 @@ fn grip(view: &gtk::ColumnView, x: f64, y: f64) -> Option<gtk::ColumnViewColumn>
         return None;
     }
 
-    let titles = titles(view)?.compute_bounds(view)?;
+    let titles = titles(view)?;
     // Where the last column ends is where the titles end: the row of them is as
     // wide as the columns beneath it and no wider, which is the same fact that
     // left these pixels outside it in the first place.
@@ -161,27 +163,13 @@ fn grip(view: &gtk::ColumnView, x: f64, y: f64) -> Option<gtk::ColumnViewColumn>
     (y >= top && y <= bottom).then_some(column)
 }
 
-/// The view's last column, which is the file's last column: the view has none of
-/// its own.
 fn last(view: &gtk::ColumnView) -> Option<gtk::ColumnViewColumn> {
-    let columns = view.columns();
-    columns
-        .item(columns.n_items().checked_sub(1)?)
-        .and_downcast()
+    column_at(view, view.columns().n_items().checked_sub(1)? as usize)
 }
 
-/// The row of column titles. It is the view's own child rather than anything
-/// belonging to a column, and it is asked for by what it is rather than by where
-/// it sits, so that a view that grows another child keeps working.
-fn titles(view: &gtk::ColumnView) -> Option<gtk::Widget> {
-    let mut child = view.first_child();
-    while let Some(current) = child {
-        if current.css_name().as_str() == "header" {
-            return Some(current);
-        }
-        child = current.next_sibling();
-    }
-    None
+/// Where the row of column titles is, in the view's own coordinates.
+fn titles(view: &gtk::ColumnView) -> Option<gtk::graphene::Rect> {
+    part(view, "header")?.compute_bounds(view)
 }
 
 /// Whether the column titles are being pressed at this moment.
@@ -203,7 +191,7 @@ pub fn titles_pressed(view: &gtk::ColumnView) -> bool {
         return false;
     }
 
-    let Some(titles) = titles(view).and_then(|titles| titles.compute_bounds(view)) else {
+    let Some(titles) = titles(view) else {
         return false;
     };
     // Its full width rather than the edges alone. Pressing a title to sort by it

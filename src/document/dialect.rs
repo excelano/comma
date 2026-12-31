@@ -56,6 +56,16 @@ impl fmt::Display for DialectError {
 impl std::error::Error for DialectError {}
 
 impl Dialect {
+    /// The dialects Comma guesses between, in the order it prefers them when
+    /// two fit equally well.
+    pub const ALL: [Self; 5] = [
+        Self::comma(),
+        Self::tab(),
+        Self::semicolon(),
+        Self::pipe(),
+        Self::unit_separator(),
+    ];
+
     pub fn new(delimiter: char, quote: char) -> Result<Self, DialectError> {
         for character in [delimiter, quote] {
             if !character.is_ascii() {
@@ -145,11 +155,5 @@ impl Dialect {
             RecordStyle::LineBreak => byte == b'\n' || byte == b'\r',
             RecordStyle::RecordSeparator => byte == RECORD_SEPARATOR,
         }
-    }
-}
-
-impl Default for Dialect {
-    fn default() -> Self {
-        Self::comma()
     }
 }

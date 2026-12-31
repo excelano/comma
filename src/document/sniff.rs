@@ -27,16 +27,6 @@ use super::parse;
 /// real file, and small enough that scoring five candidates is not felt.
 const SAMPLE_BYTES: usize = 64 * 1024;
 
-/// The dialects Comma guesses between, in the order it prefers them when two
-/// fit equally well.
-const CANDIDATES: [Dialect; 5] = [
-    Dialect::comma(),
-    Dialect::tab(),
-    Dialect::semicolon(),
-    Dialect::pipe(),
-    Dialect::unit_separator(),
-];
-
 /// The dialect that best explains these bytes, or a comma when none of them do.
 ///
 /// A single-column file has no delimiter to find, and neither does an empty
@@ -48,7 +38,7 @@ pub fn sniff(bytes: &[u8]) -> Dialect {
     let mut best = Fit::NONE;
     let mut chosen = Dialect::comma();
 
-    for candidate in CANDIDATES {
+    for candidate in Dialect::ALL {
         let fit = measure(sample, candidate);
         if fit.fits() && fit.better_than(&best) {
             best = fit;
@@ -211,7 +201,7 @@ enum Reading {
 fn reading(first: &Record, body: &[Record], column: usize) -> Option<Reading> {
     let mut figures = 0;
     for record in body {
-        match kind(field(record, column)) {
+        match kind(record.value(column)) {
             Kind::Number => figures += 1,
             Kind::Blank => {}
             Kind::Text => return None,
@@ -221,7 +211,7 @@ fn reading(first: &Record, body: &[Record], column: usize) -> Option<Reading> {
         return None;
     }
 
-    match kind(field(first, column)) {
+    match kind(first.value(column)) {
         Kind::Number => Some(Reading::Data),
         Kind::Text | Kind::Blank => Some(Reading::Titles),
     }
@@ -266,11 +256,4 @@ fn kind(value: &str) -> Kind {
         return Kind::Text;
     }
     Kind::Number
-}
-
-fn field(record: &Record, column: usize) -> &str {
-    record
-        .fields
-        .get(column)
-        .map_or("", |field| field.value.as_str())
 }

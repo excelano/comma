@@ -160,34 +160,17 @@ impl CommaWindow {
     /// rather than refused, and saving is what the button under the cursor
     /// already does.
     pub(super) fn open_with(&self, tool: Tool) {
-        if !self.is_modified() {
-            return self.start_tool(tool);
-        }
-
-        // Two things to fill in, so each says which it is. A sentence is
-        // translated whole and another language may want them the other way
-        // round, which two of the same mark could not survive.
-        let message = gettext("“{file}” has unsaved changes. {tool} reads the file from disk.")
-            .replace("{file}", &self.document_name())
-            .replace("{tool}", tool.program());
-        let dialog = adw::AlertDialog::new(Some(&gettext("Save Before Opening?")), Some(&message));
-        dialog.add_response("cancel", &gettext("_Cancel"));
-        dialog.add_response("open", &gettext("Open _Anyway"));
-        dialog.add_response("save", &gettext("_Save"));
-        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("save"));
-        dialog.set_close_response("cancel");
-
-        let window = self.clone();
-        dialog.choose(Some(self), gio::Cancellable::NONE, move |response| {
-            match response.as_str() {
-                "open" => window.start_tool(tool),
-                // Nothing is handed over on the strength of a save that did not
-                // happen.
-                "save" if window.save() => window.start_tool(tool),
-                _ => {}
-            }
-        });
+        self.offer_to_save(
+            &gettext("Save Before Opening?"),
+            // Two things to fill in, so each says which it is. A sentence is
+            // translated whole and another language may want them the other way
+            // round, which two of the same mark could not survive.
+            &gettext("“{file}” has unsaved changes. {tool} reads the file from disk.")
+                .replace("{file}", &self.document_name())
+                .replace("{tool}", tool.program()),
+            (&gettext("Open _Anyway"), adw::ResponseAppearance::Default),
+            move |window| window.start_tool(tool),
+        );
     }
 
     fn start_tool(&self, tool: Tool) {

@@ -66,12 +66,24 @@ struct Field {
 }
 
 impl Field {
-    /// A field holding nothing, which is what a new one holds.
-    fn blank() -> Self {
+    /// A field that did not come from the file, and so has no original bytes.
+    fn new(value: String) -> Self {
         Self {
-            value: String::new(),
+            value,
             verbatim: None,
         }
+    }
+
+    fn blank() -> Self {
+        Self::new(String::new())
+    }
+}
+
+impl Record {
+    /// The value in one column, or the empty string for a column this record
+    /// does not reach.
+    fn value(&self, column: usize) -> &str {
+        self.fields.get(column).map_or("", |field| &field.value)
     }
 }
 
@@ -193,10 +205,7 @@ impl Document {
     /// row is a caller bug and panics, because silently returning nothing would
     /// hide it.
     pub fn value(&self, row: usize, column: usize) -> &str {
-        match self.records[row].fields.get(column) {
-            Some(field) => &field.value,
-            None => "",
-        }
+        self.records[row].value(column)
     }
 
     /// Sets one cell, widening the record with empty fields if the column is
@@ -233,10 +242,7 @@ impl Document {
             let touched = after.iter_mut().fold(0, |touched, field| {
                 match search::replace(&field.value, find, with) {
                     Some(replaced) => {
-                        *field = Field {
-                            value: replaced,
-                            verbatim: None,
-                        };
+                        *field = Field::new(replaced);
                         touched + 1
                     }
                     None => touched,
@@ -266,10 +272,7 @@ impl Document {
         }
         // The original bytes described the old value and say nothing about this
         // one, so they go.
-        after[column] = Field {
-            value,
-            verbatim: None,
-        };
+        after[column] = Field::new(value);
 
         Edit { row, before, after }
     }
