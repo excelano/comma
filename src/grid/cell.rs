@@ -127,6 +127,9 @@ mod imp {
 
         fn class_init(klass: &mut Self::Class) {
             klass.set_layout_manager_type::<gtk::BinLayout>();
+            // The keyboard is on this widget rather than on the table's cell
+            // around it, and one with no role of its own cannot be given a name.
+            klass.set_accessible_role(gtk::AccessibleRole::GridCell);
         }
     }
 
@@ -207,6 +210,26 @@ impl Cell {
         self.imp().selected.set(selected);
         if let Some(around) = self.parent() {
             super::set_class(&around, "selected", selected);
+        }
+        self.tell_selected();
+    }
+
+    /// Tells a screen reader whether this cell is selected, by its column or by
+    /// its row. GTK only knows about the row, and only tells of the cell around
+    /// this one.
+    fn tell_selected(&self) {
+        let imp = self.imp();
+        let by_row = imp
+            .item
+            .borrow()
+            .upgrade()
+            .is_some_and(|item| item.is_selected());
+        let state = [gtk::accessible::State::Selected(Some(
+            by_row || imp.selected.get(),
+        ))];
+        self.update_state(&state);
+        if let Some(around) = self.parent() {
+            around.update_state(&state);
         }
     }
 
@@ -498,6 +521,11 @@ pub(super) fn setup(
     cell.set_focusable(true);
     item.set_focusable(false);
     item.set_child(Some(&cell));
+    item.connect_selected_notify(glib::clone!(
+        #[weak]
+        cell,
+        move |_| cell.tell_selected()
+    ));
 
     // A value too long for its column is cut off with an ellipsis, and this is
     // how to read the rest of it without opening the cell. Asked at the moment

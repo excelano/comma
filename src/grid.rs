@@ -131,6 +131,7 @@ pub fn show_selected_columns(view: &gtk::ColumnView, selected: impl Fn(usize) ->
     if let Some(header) = part(view, "header") {
         for (index, heading) in children(&header).enumerate() {
             set_class(&heading, "selected", selected(index));
+            heading.update_state(&[gtk::accessible::State::Selected(Some(selected(index)))]);
         }
     }
     each_cell(view.upcast_ref(), &|cell| {
