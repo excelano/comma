@@ -608,10 +608,14 @@ impl CommaWindow {
                 // is how a guess is shown, does not come through here, so
                 // arriving means the question has been answered.
                 window.imp().header_is_a_guess.set(false);
+                let was = window.cursor_to_restore();
                 window.staying_put(|| {
                     window.imp().rows.set_header(header);
                     window.rebuild_columns();
                 });
+                if let Some(was) = was {
+                    window.return_to_row(was);
+                }
             }),
         ];
         entries.extend(
@@ -955,11 +959,13 @@ impl CommaWindow {
         let Some(document) = self.imp().rows.document() else {
             return;
         };
+        let was = self.cursor_to_restore();
         let Some(extent) = step(&mut document.borrow_mut()) else {
             return;
         };
 
         self.apply(extent);
+        self.follow_change(was);
     }
 
     /// Adds or removes a row or a column, at the one the menu named or at the

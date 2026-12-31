@@ -403,6 +403,15 @@ impl CommaWindow {
         gtk::prelude::RootExt::focus(self).is_some_and(|widget| widget.is::<gtk::TextView>())
     }
 
+    /// Where to put the cursor back once the table has been redrawn, asked before
+    /// it is. None while the search bar has the keyboard, which it then keeps.
+    pub(super) fn cursor_to_restore(&self) -> Option<Cursor> {
+        let imp = self.imp();
+        let searching = gtk::prelude::RootExt::focus(self)
+            .is_some_and(|widget| widget.is_ancestor(&*imp.search_bar));
+        imp.current.get().filter(|_| !searching)
+    }
+
     /// Puts the cursor, and the keyboard with it, on one cell of the table.
     pub(super) fn go_to(&self, position: u32, column: usize) {
         let imp = self.imp();

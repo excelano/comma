@@ -171,11 +171,13 @@ impl CommaWindow {
             return;
         }
 
+        let was = self.cursor_to_restore();
         document.borrow_mut().reorder_rows(order);
         // The file is in that order now, so the grid has nothing left to do
         // about it.
         self.clear_sort();
         self.reload();
+        self.follow_change(was);
     }
 
     /// The rows the grid is showing, in the order it is showing them. An export
